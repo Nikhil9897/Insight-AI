@@ -1,14 +1,22 @@
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel
 import pandas as pd
 
 from backend.services.dataset_brain import DatasetBrain
 from backend.services.capability_discovery import CapabilityDiscovery
 from backend.services.suggestion_engine import SuggestionEngine
 from backend.services.grammar_autocomplete import GrammarAutocomplete
+from backend.services.data_cleaning_service import DataCleaningService
 from backend.models.schemas import QueryExecutionRequest
 
 router = APIRouter(prefix="/api/intelligence", tags=["dataset_intelligence"])
+
+
+class DatasetCleanRequest(BaseModel):
+    datasetRows: List[Dict[str, Any]]
+    action: str
+    datasetName: Optional[str] = "Dataset"
 
 @router.post("/profile")
 async def get_dataset_brain_profile(req: QueryExecutionRequest):
@@ -75,3 +83,21 @@ async def get_grammar_autocomplete(req: Dict[str, Any]):
     brain_profile = DatasetBrain.build_brain_profile(df)
     completions = GrammarAutocomplete.get_completions(query_prefix, brain_profile)
     return {'completions': completions}
+
+
+@router.post("/clean")
+async def clean_dataset_rows(req: DatasetCleanRequest):
+    """
+    Deterministic Pandas/DuckDB 1-click dataset cleaning endpoint.
+    Supports: remove_duplicates, fill_nulls_mean, fill_nulls_median,
+    drop_null_rows, trim_standardize_text, parse_currency_dates.
+    """
+    if not req.datasetRows:
+        raise HTTPException(status_code=400, detail="datasetRows cannot be empty.")
+
+    try:
+        return DataCleaningService.clean(req.datasetRows, req.action)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    except Exception as err:
+        raise HTTPException(status_code=500, detail=f"Dataset cleaning failed: {err}")

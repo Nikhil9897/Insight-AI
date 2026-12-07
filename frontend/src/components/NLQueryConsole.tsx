@@ -39,7 +39,8 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
   const [datasetUnderstanding, setDatasetUnderstanding] = useState<string>('');
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
 
-  const cacheKey = `${dataset.id}_${dataset.summary?.rowCount || 0}_${dataset.summary?.columnCount || 0}`;
+  const colSig = dataset.summary?.columns?.map((c) => `${c.name}:${c.type}`).join('|') || '';
+  const cacheKey = `${dataset.id}_${dataset.summary?.rowCount || 0}_${dataset.summary?.columnCount || 0}_${dataset.summary?.missingCellsCount || 0}_${colSig}`;
 
   useEffect(() => {
     let cancelled = false;

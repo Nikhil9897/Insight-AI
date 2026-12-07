@@ -8,7 +8,6 @@ import { SmartChart } from './components/SmartChart';
 import { QueryResultTable } from './components/QueryResultTable';
 import { InsightsBanner } from './components/InsightsBanner';
 import { QueryResultTabs } from './components/QueryResultTabs';
-import { QueryIRPanel } from './components/QueryIRPanel';
 import { DashboardView } from './components/DashboardView';
 import { QueryHistoryView } from './components/QueryHistoryView';
 import { SchemaViewer } from './components/SchemaViewer';
@@ -22,6 +21,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { useAutoSaveWorkspace, loadGuestWorkspaceSnapshot } from './hooks/useAutoSaveWorkspace';
 import { InsightLogo } from './components/ui/InsightLogo';
 import { sampleDatasets } from './data/sampleDatasets';
+import { profileDataset } from './lib/dataProfiler';
 import { Dataset, QueryResult, ChatResult, QueryHistoryItem, PinnedDashboardItem, ChartConfig } from './types';
 import { LayoutDashboard, Sparkles, Database, History, Plus, FileText, BarChart2, Layers, Network, Upload, Home, Trash2, FolderGit2, Save, CheckCircle2, RefreshCw, Search, PanelLeftClose, PanelLeftOpen, AlertCircle } from 'lucide-react';
 
@@ -324,6 +324,17 @@ function WorkspaceInner() {
       setActiveQueryResult(null);
       setActiveTab('profiler');
     }
+  };
+
+  const handleUpdateDatasetRows = (datasetId: string, cleanedRows: Record<string, any>[]) => {
+    const updatedSummary = profileDataset(cleanedRows);
+    setDatasets((prev) =>
+      prev.map((d) =>
+        d.id === datasetId ? { ...d, data: cleanedRows, summary: updatedSummary } : d
+      )
+    );
+    setActiveQueryResult(null);
+    setActiveChatResult(null);
   };
 
   const generateAiProfile = async (datasetId: string) => {
@@ -931,6 +942,7 @@ function WorkspaceInner() {
                       isAiProfiling={isAiProfiling}
                       onAskQuestion={handleAskQuestion}
                       onRemoveDataset={handleRemoveDataset}
+                      onUpdateDatasetRows={handleUpdateDatasetRows}
                     />
                   </FeatureErrorBoundary>
                 )}

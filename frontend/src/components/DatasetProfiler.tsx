@@ -18,6 +18,7 @@ interface DatasetProfilerProps {
   isAiProfiling: boolean;
   onAskQuestion: (question: string) => void;
   onRemoveDataset?: (id: string) => void;
+  onUpdateDatasetRows?: (datasetId: string, cleanedRows: Record<string, any>[]) => void;
 }
 
 export const DatasetProfiler: React.FC<DatasetProfilerProps> = ({
@@ -26,10 +27,37 @@ export const DatasetProfiler: React.FC<DatasetProfilerProps> = ({
   isAiProfiling,
   onAskQuestion,
   onRemoveDataset,
+  onUpdateDatasetRows,
 }) => {
   const [dataSearch, setDataSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [undoStacks, setUndoStacks] = useState<Record<string, Record<string, any>[][]>>({});
   const rowsPerPage = 10;
+
+  const canUndoClean = Boolean(undoStacks[dataset.id]?.length);
+
+  const handleApplyCleanedRows = (cleanedRows: Record<string, any>[]) => {
+    if (!onUpdateDatasetRows) return;
+    setUndoStacks((prev) => ({
+      ...prev,
+      [dataset.id]: [...(prev[dataset.id] || []).slice(-4), dataset.data],
+    }));
+    setCurrentPage(1);
+    onUpdateDatasetRows(dataset.id, cleanedRows);
+  };
+
+  const handleUndoClean = () => {
+    if (!onUpdateDatasetRows) return;
+    const stack = undoStacks[dataset.id] || [];
+    if (stack.length === 0) return;
+    const previousRows = stack[stack.length - 1];
+    setUndoStacks((prev) => ({
+      ...prev,
+      [dataset.id]: stack.slice(0, -1),
+    }));
+    setCurrentPage(1);
+    onUpdateDatasetRows(dataset.id, previousRows);
+  };
 
   const summary = dataset?.summary || {
     rowCount: dataset?.data?.length || 0,
@@ -193,8 +221,15 @@ export const DatasetProfiler: React.FC<DatasetProfilerProps> = ({
         />
       </div>
 
-      {/* ── Data Health ─────────────────────────────────────── */}
-      <DatasetQualityCard summary={summary} />
+      {/* ── Data Health & 1-Click Cleaning ───────────────────── */}
+      <DatasetQualityCard
+        summary={summary}
+        datasetName={dataset.name}
+        rows={safeData}
+        onApplyCleanedRows={onUpdateDatasetRows ? handleApplyCleanedRows : undefined}
+        canUndo={canUndoClean}
+        onUndoClean={handleUndoClean}
+      />
 
       {/* ── AI Executive Summary ─────────────────────────────── */}
       <div className="bg-white border border-[#e5e5e5] rounded-xl p-6 shadow-soft-xs">
