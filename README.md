@@ -85,15 +85,16 @@ insightai-–-ai-data-analytics/
 │   ├── database.py               # SQLAlchemy engine (Supabase PostgreSQL / SQLite) + auto-migrations
 │   ├── models/                   # DB & Pydantic API schemas
 │   ├── routes/                   # analytics, auth, chat, connectors, dataset_intelligence, workspace_persistence
-│   ├── services/                 # DatasetBrain, QueryUnderstandingEngine, ResponseRouter, SemanticValidator, IRSQLGenerator, SuggestionEngine, LLM Manager
+│   ├── services/                 # DatasetBrain, DataCleaningService, QueryUnderstandingEngine, ResponseRouter, SemanticValidator, IRSQLGenerator, SuggestionEngine, LLM Manager
 │   ├── nl2sql_engine/            # Deterministic NL2SQL resolver & SQL builder fallback
-│   ├── tests/                    # Pytest test suite (220+ tests)
+│   ├── tests/                    # Comprehensive Pytest test suite
 │   └── requirements.txt
 │
 ├── api/                          # Serverless entrypoint helpers
 ├── .env.example                  # Root environment configuration template
+├── .python-version               # Pinned Python 3.12.8 runtime for Render deployments
 ├── package.json                  # Root build/dev scripts
-├── render.yaml / vercel.json     # Deployment manifests
+├── render.yaml / vercel.json     # Deployment manifests (Render backend + Vercel frontend)
 ├── supabase_rls_enable.sql       # Row-Level Security SQL for Supabase PostgreSQL
 └── README.md
 ```
@@ -108,7 +109,7 @@ insightai-–-ai-data-analytics/
 | **Unified SQL vs. Dataset Q&A Routing** | Distinguishes analytical queries (including broad prompts like `"monthly trend analysis"`) from schema, data-quality, and overview questions. |
 | **Verified `Try:` Recommendations** | Uses Groq dataset understanding + DuckDB dry-run checks so every suggested analytical chip returns valid, non-empty chartable results. |
 | **Smart Auto-Visualizations & Clean UI** | Auto-selects Bar, Line, Area, Pie/Donut, Scatter, Box Plot, Heatmap, or minimal KPI cards, with a collapsible SQL & Query Plan inspector drawer. |
-| **Dataset Profiling & Health Scoring** | Computes null rates, duplicates, distinct counts, numeric stats, currency formatting, and AI executive summaries. |
+| **Dataset Profiling & 1-Click Data Cleaning** | Computes null rates, duplicates, distinct counts, and health scores, with deterministic Pandas/DuckDB 1-click actions (**Remove Duplicates**, **Fill Nulls via Mean/Median or Drop Rows**, **Trim & Standardize Text**, **Parse Currency & Dates**, **Undo**, and **Download Cleaned CSV**). |
 | **Multi-Source Connectors** | Supports CSV, Excel (`.xlsx`, `.xls`), PostgreSQL / Supabase, MySQL, and SQLite. |
 | **Firebase Auth & Isolated Guest Demo** | Supports Google Sign-In & email/password via Firebase with Supabase workspace persistence, plus an isolated Guest Demo mode without upload or save clutter. |
 
@@ -126,7 +127,7 @@ insightai-–-ai-data-analytics/
 - **API Server:** Python 3.10+, FastAPI, Uvicorn, Pydantic v2
 - **Analytics Engine:** DuckDB 1.0+, Pandas
 - **AI / LLM:** Groq Python SDK (`qwen/qwen3.8-27b` and `openai/gpt-oss-20b`)
-- **Database & Connectors:** SQLAlchemy 2, PostgreSQL / Supabase (`psycopg2-binary`), MySQL (`pymysql`), SQLite, OpenPyXL
+- **Database & Connectors:** SQLAlchemy 2 (`psycopg2-binary` & `psycopg[binary]` with runtime driver normalization), MySQL (`pymysql`), SQLite, OpenPyXL
 
 ---
 
@@ -183,6 +184,11 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 3000
 - Interactive API Docs: **`http://localhost:3000/docs`**
 
 *(Optional Dev Mode)*: Run `python -m uvicorn backend.main:app --reload --port 8000` from the repository root and `npm --prefix frontend exec vite` (`http://localhost:5173`, proxying `/api` to port `8000`).
+
+### 4. Deployment (Render + Vercel)
+
+- **Backend on Render:** Uses `render.yaml` (`PYTHON_VERSION: 3.12.8`) and `.python-version`, installing `backend/requirements.txt` (including both `psycopg2-binary` and `psycopg[binary]`) and starting `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`. Configure `GROQ_API_KEY` and `SUPABASE_DATABASE_URL` in Render Environment settings.
+- **Frontend on Vercel:** Uses `vercel.json` to build `frontend/dist` and rewrite `/api/*` requests to your Render backend URL. Configure `VITE_FIREBASE_*` keys in Vercel Environment Variables.
 
 ---
 

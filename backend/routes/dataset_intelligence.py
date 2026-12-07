@@ -86,7 +86,7 @@ async def get_grammar_autocomplete(req: Dict[str, Any]):
 
 
 @router.post("/clean")
-async def clean_dataset_rows(req: DatasetCleanRequest):
+def clean_dataset_rows(req: DatasetCleanRequest):
     """
     Deterministic Pandas/DuckDB 1-click dataset cleaning endpoint.
     Supports: remove_duplicates, fill_nulls_mean, fill_nulls_median,

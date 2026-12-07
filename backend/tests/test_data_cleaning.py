@@ -1,9 +1,8 @@
-from fastapi.testclient import TestClient
-from backend.main import app
+import pytest
+from fastapi import HTTPException
+
+from backend.routes.dataset_intelligence import DatasetCleanRequest, clean_dataset_rows
 from backend.services.data_cleaning_service import DataCleaningService
-
-
-client = TestClient(app)
 
 
 def test_remove_duplicates():
@@ -71,18 +70,18 @@ def test_parse_currency_dates():
     assert res["rows"][0]["Order_ID"] == "ORD-1"
 
 
-def test_clean_endpoint_api():
-    resp = client.post(
-        "/api/intelligence/clean",
-        json={
-            "action": "remove_duplicates",
-            "datasetRows": [
-                {"a": 1, "b": "x"},
-                {"a": 1, "b": "x"},
-            ],
-        },
+def test_clean_endpoint_route():
+    req = DatasetCleanRequest(
+        action="remove_duplicates",
+        datasetRows=[
+            {"a": 1, "b": "x"},
+            {"a": 1, "b": "x"},
+        ],
     )
-    assert resp.status_code == 200
-    body = resp.json()
+    body = clean_dataset_rows(req)
     assert len(body["rows"]) == 1
     assert body["metricsAfter"]["duplicateRows"] == 0
+
+    with pytest.raises(HTTPException) as exc_info:
+        clean_dataset_rows(DatasetCleanRequest(action="invalid_action", datasetRows=[{"a": 1}]))
+    assert exc_info.value.status_code == 400
