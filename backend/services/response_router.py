@@ -41,6 +41,19 @@ class ResponseRouter:
         understanding: QueryUnderstanding = QueryUnderstandingEngine.understand(user_query, brain_profile)
         cap = understanding.capability
 
+        # Step 2b: Groq Disambiguation Gate when classification is uncertain or could be analytical
+        # Preserves deterministic fast-paths for unambiguous greetings, schema, and clear SQL prompts.
+        if (
+            (cap == Capability.OUT_OF_SCOPE or understanding.confidence < 0.75)
+            and len(user_query.split()) >= 3
+        ):
+            groq_cap = cls._disambiguate_capability_with_groq(user_query, brain_profile)
+            if groq_cap is not None and groq_cap != cap:
+                logger.info(f"[ResponseRouter] Groq disambiguation overrode {cap.value} -> {groq_cap.value}")
+                cap = groq_cap
+                understanding.capability = groq_cap
+                understanding.requires_sql = groq_cap in (Capability.QUERY, Capability.VISUALIZATION)
+
         logger.info(
             f"[ResponseRouter] Query='{user_query}' -> Capability={cap.value} "
             f"conf={understanding.confidence:.2f} requires_sql={understanding.requires_sql}"
@@ -71,6 +84,50 @@ class ResponseRouter:
             "brain_profile": brain_profile,
             "execution_plan": understanding.execution_plan.model_dump(),
         }
+
+    @classmethod
+    def _disambiguate_capability_with_groq(
+        cls, query: str, brain_profile: Dict[str, Any]
+    ) -> Optional[Capability]:
+        """
+        Uses Groq to cleanly classify ambiguous prompts between SQL analytics queries
+        and general dataset Q&A / conceptual questions. Returns None if Groq is unavailable.
+        """
+        try:
+            from backend.services.llm_service import generate_llm_content_with_fallback, has_configured_llm
+
+            if not has_configured_llm():
+                return None
+
+            prompt = f"""Classify the user's request for a dataset analytics app into ONE category:
+- SQL_ANALYTICS: Asking for metrics, trends over time (e.g. monthly trend analysis), comparisons, rankings, breakdowns, counts, distributions, or charts computed from rows.
+- DATASET_SUMMARY: Asking what the dataset is about, domain overview, or general summary without specific aggregations.
+- DATASET_SCHEMA: Asking what columns, fields, or data types exist.
+- DATASET_QUALITY: Asking about missing values, nulls, or duplicate rows.
+- CONCEPTUAL_QA: Asking purely qualitative business advice, risks, or off-schema explanations.
+
+Dataset Columns: {json.dumps(brain_profile.get("columns", []))}
+Metrics: {json.dumps(brain_profile.get("metrics", []))}
+Dimensions: {json.dumps(brain_profile.get("dimensions", []))}
+Time Columns: {json.dumps(brain_profile.get("time_columns", []))}
+
+User Request: "{query}"
+
+Return ONLY valid JSON: {{"category": "SQL_ANALYTICS|DATASET_SUMMARY|DATASET_SCHEMA|DATASET_QUALITY|CONCEPTUAL_QA"}}"""
+
+            raw = generate_llm_content_with_fallback(prompt)
+            cat = (json.loads(raw).get("category") or "").strip().upper()
+            mapping = {
+                "SQL_ANALYTICS": Capability.QUERY,
+                "DATASET_SUMMARY": Capability.SUMMARY,
+                "DATASET_SCHEMA": Capability.SCHEMA,
+                "DATASET_QUALITY": Capability.QUALITY,
+                "CONCEPTUAL_QA": Capability.OUT_OF_SCOPE,
+            }
+            return mapping.get(cat)
+        except Exception as err:
+            logger.debug(f"[ResponseRouter] Groq capability gate skipped: {err}")
+            return None
 
     @classmethod
     def _handle_help(

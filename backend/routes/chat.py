@@ -16,16 +16,14 @@ logger = logging.getLogger("insightai.chat")
 # Conversational Intent Classifier
 # ---------------------------------------------------------------------------
 _CONVERSATIONAL_SIGNALS = [
-    "what does", "what is", "what are", "explain", "describe", "tell me about",
-    "meaning of", "define", "summarize", "summary", "overview", "what kind",
-    "what type", "how many columns", "how many rows", "how many records",
+    "what does this dataset", "what is this dataset", "explain this dataset",
+    "describe this dataset", "tell me about this dataset",
+    "meaning of", "define", "summarize", "summary", "overview",
+    "how many columns", "how many rows", "how many records",
     "what columns", "list columns", "show columns", "schema", "structure",
-    "is this", "can i", "should i", "suitable for", "good for", "useful for",
-    "any missing", "missing data", "null values", "outliers", "unusual",
-    "anomaly", "strange", "recommend", "suggest", "what trend", "what pattern",
-    "how is", "why is", "who has", "which column", "what format",
-    "affect", "effect", "impact", "influence", "relationship", "correlation",
-    "does ", "do ", "why ", "how does", "is there",
+    "suitable for", "good for", "useful for",
+    "any missing", "missing data", "null values", "duplicate rows",
+    "advantages", "disadvantages", "pros and cons", "what format",
 ]
 
 
@@ -33,10 +31,10 @@ def classify_chat_intent(query: str) -> str:
     """Returns 'schema' | 'exploratory' | 'conversational'."""
     q = query.lower()
     schema_signals = ["schema", "column", "field", "structure", "what columns", "list columns",
-                      "how many columns", "what is the", "what does", "define", "meaning of", "data type"]
-    exploratory_signals = ["trend", "pattern", "unusual", "anomaly", "outlier", "missing", "null",
-                           "summarize", "summary", "overview", "insight", "recommend", "suitable",
-                           "good for", "useful for", "forecast", "predict", "analyze"]
+                      "how many columns", "define", "meaning of", "data type"]
+    exploratory_signals = ["anomaly", "outlier", "missing", "null", "duplicate",
+                           "summarize", "summary", "overview", "recommend", "suitable",
+                           "good for", "useful for"]
     if any(s in q for s in schema_signals):
         return "schema"
     if any(s in q for s in exploratory_signals):
@@ -45,14 +43,12 @@ def classify_chat_intent(query: str) -> str:
 
 
 def is_conversational_query(query: str) -> bool:
-    """Returns True when the query is clearly non-SQL / conversational in nature."""
+    """Returns True when the query is clearly non-SQL / metadata in nature."""
     q = query.lower().strip()
-    # Quick positive match
     if any(sig in q for sig in _CONVERSATIONAL_SIGNALS):
         return True
-    # Pure greetings / meta questions with no SQL-like structure
-    if len(query.split()) <= 4 and not any(
-        w in q for w in ["show", "get", "list", "total", "sum", "count", "top", "group", "by", "where"]
+    if len(query.split()) <= 3 and not any(
+        w in q for w in ["show", "get", "list", "total", "sum", "count", "top", "group", "by", "where", "trend", "monthly", "yearly", "daily", "quarterly", "compare"]
     ):
         return True
     return False

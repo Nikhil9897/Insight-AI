@@ -76,28 +76,27 @@ class QueryUnderstanding(BaseModel):
 
 
 _ANALYTICAL_VERBS = [
-    "show", "compare", "trend", "highest", "top", "average", "avg", "mean",
+    "show", "compare", "trend", "trajectory", "highest", "top", "average", "avg", "mean",
     "sum", "total", "count", "group", "rank", "distribution", "correlation",
-    "growth", "forecast", "drove", "driving", "by", "per", "across", "breakdown",
+    "growth", "drove", "driving", "by", "per", "across", "breakdown",
     "bottom", "lowest", "least", "most", "proportion", "percentage", "share",
-    "monthly", "yearly", "daily", "quarterly", "over time", "vs", "versus"
+    "monthly", "yearly", "daily", "quarterly", "weekly", "over time", "time series", "vs", "versus"
 ]
 
 _SCHEMA_TERMS = ["columns", "schema", "tables", "fields", "available columns", "field names"]
 _QUALITY_TERMS = ["missing", "null", "blank", "duplicates", "quality", "data quality", "nulls"]
-_SUMMARY_TERMS = ["explain", "describe", "summarize", "overview", "what is this dataset"]
+_SUMMARY_TERMS = ["explain this dataset", "describe this dataset", "summarize", "summary", "overview", "what is this dataset", "tell me about this dataset"]
 _HELP_TERMS = ["hello", "hi", "hey", "help", "thanks", "thank you", "who are you"]
 _VIZ_TERMS = ["chart", "graph", "plot", "pie", "bar chart", "line chart", "histogram", "scatter plot", "donut"]
 
 # Signals that a question is conceptual/general — NOT a data query answerable by SQL.
-# These are intentionally specific to avoid false positives on real analytics queries.
 _OUT_OF_SCOPE_SIGNALS = [
-    "risk", "risks", "advice", "suggest", "recommendation", "predict", "forecast",
-    "opinion", "why", "what should", "how should", "what do you think",
-    "tell me about", "explain to me", "can you explain", "what are the",
-    "disadvantages", "advantages", "pros", "cons", "best practice",
-    "limitation", "limitations", "concern", "concerns", "issue", "issues",
-    "problem", "problems", "challenge", "challenges",
+    "risk", "risks", "advice", "suggest", "recommendation",
+    "opinion", "what should", "how should", "what do you think",
+    "tell me about", "can you explain", "disadvantages", "advantages",
+    "pros", "cons", "best practice", "limitation", "limitations",
+    "concern", "concerns", "issue", "issues", "problem", "problems",
+    "challenge", "challenges", "why ",
 ]
 
 
@@ -180,11 +179,11 @@ class QueryUnderstandingEngine:
                             reasoning.append(f"Mapped dimension '{res_col}'.")
 
         has_ranking = bool(re.search(r'\b(top|first|highest|best|worst|rank|driving)\b', q_lower))
+        has_time_intent = bool(re.search(r'\b(trend|trends|trajectory|over time|time series|monthly|by month|per month|yearly|by year|annually|quarterly|by quarter|daily|by day|weekly)\b', q_lower))
 
-        # Metric & Dimension Fallbacks — only inject defaults when there is clear analytical intent.
-        # Unconditional injection previously caused conceptual questions to score as QUERY.
-        has_clear_analytical_intent = has_explicit_grouping or has_ranking or bool(
-            re.search(r'\b(show|compare|total|sum|average|count|trend|distribution)\b', q_lower)
+        # Metric & Dimension Fallbacks — inject defaults when there is clear analytical intent.
+        has_clear_analytical_intent = has_explicit_grouping or has_ranking or has_time_intent or bool(
+            re.search(r'\b(show|compare|total|sum|average|avg|count|distribution)\b', q_lower)
         )
         if not detected_metrics and metrics_schema and has_clear_analytical_intent:
             detected_metrics.append(metrics_schema[0])
@@ -198,7 +197,6 @@ class QueryUnderstandingEngine:
             elif dims_schema:
                 detected_dims.append(dims_schema[0])
 
-
         time_dim = time_cols_schema[0] if time_cols_schema else None
         time_gran = None
         if re.search(r'\b(monthly|by month|per month)\b', q_lower):
@@ -209,6 +207,12 @@ class QueryUnderstandingEngine:
             time_gran = "day"
         elif re.search(r'\b(quarterly|by quarter)\b', q_lower):
             time_gran = "quarter"
+        elif re.search(r'\b(weekly|by week)\b', q_lower):
+            time_gran = "week"
+
+        if (time_gran or has_time_intent) and time_dim and time_dim not in detected_dims:
+            detected_dims.insert(0, time_dim)
+            reasoning.append(f"Bound time dimension '{time_dim}' for trend analysis.")
 
         entities = QueryEntity(
             metrics=detected_metrics,
@@ -231,15 +235,18 @@ class QueryUnderstandingEngine:
         }
 
         # Signal A: Schema / Columns terms
-        if any(kw in q_lower for kw in _SCHEMA_TERMS):
+        if any(kw in q_lower for kw in _SCHEMA_TERMS) and not (detected_metrics and has_explicit_grouping):
             scores[Capability.SCHEMA] += 0.85
 
         # Signal B: Quality terms
         if any(kw in q_lower for kw in _QUALITY_TERMS) and not has_explicit_grouping:
             scores[Capability.QUALITY] += 0.85
 
-        # Signal C: Summary / Overview terms
-        if any(kw in q_lower for kw in _SUMMARY_TERMS):
+        # Signal C: Summary / Overview terms (do not hijack analytical trend/metric queries)
+        if (
+            any(kw in q_lower for kw in _SUMMARY_TERMS)
+            or (re.search(r'\b(explain|describe)\b', q_lower) and not has_time_intent and not has_explicit_grouping and not detected_metrics)
+        ):
             scores[Capability.SUMMARY] += 0.85
 
         # Signal D: Help / Greeting terms
@@ -251,31 +258,28 @@ class QueryUnderstandingEngine:
             scores[Capability.VISUALIZATION] += 0.70
 
         # Signal F: QUERY (Analytical multi-signal score accumulation)
-        # Only counts metrics/dims that were explicitly mentioned in the query (no fallback defaults).
         query_score = 0.0
         if detected_metrics:
             query_score += 0.35
         if detected_dims:
             query_score += 0.25
         if any(re.search(rf'\b{re.escape(v)}\b', q_lower) for v in _ANALYTICAL_VERBS):
-            query_score += 0.20
+            query_score += 0.25
         if detected_filters:
             query_score += 0.15
-        if time_gran:
-            query_score += 0.15
+        if time_gran or (has_time_intent and time_dim):
+            query_score += 0.25
         scores[Capability.QUERY] = min(0.99, query_score)
 
         # Signal G: OUT_OF_SCOPE — conceptual / general question, not answerable via SQL.
-        # Boost if out-of-scope terms are present AND no strong column grounding found.
         oos_keyword_hit = any(kw in q_lower for kw in _OUT_OF_SCOPE_SIGNALS)
         has_column_grounding = bool(detected_metrics or detected_dims or detected_filters)
-        if oos_keyword_hit and not has_column_grounding:
+        if oos_keyword_hit and not has_column_grounding and not has_time_intent:
             scores[Capability.OUT_OF_SCOPE] += 0.80
             reasoning.append("Out-of-scope signal detected with no column grounding — routing to OUT_OF_SCOPE.")
-        elif oos_keyword_hit:
-            # Conceptual word present but some column grounding exists — penalise QUERY slightly
+        elif oos_keyword_hit and not has_clear_analytical_intent:
             scores[Capability.QUERY] = max(0.0, scores[Capability.QUERY] - 0.15)
-            reasoning.append("Out-of-scope signal present alongside column grounding — QUERY score penalised.")
+            reasoning.append("Out-of-scope signal present without clear analytical structure — QUERY score penalised.")
 
         # Select Winner Capability based on maximum score
         winner_cap = max(scores.keys(), key=lambda k: scores[k])

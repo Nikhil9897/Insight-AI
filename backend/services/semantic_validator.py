@@ -235,23 +235,34 @@ class SemanticValidator:
                 warnings.append(f"Limit {ir.limit} is very large — clamped to 5000.")
                 corrections["limit"] = 5000
 
-        # ── 5. Time granularity without time dimension ────────────────────────
-        if ir.time_granularity and not ir.time_dimension:
+        # ── 5. Time dimension / granularity validation ───────────────────────
+        resolved_time_dim = ir.time_dimension
+        if resolved_time_dim and resolved_time_dim not in all_cols:
+            fixed_t = all_cols_lower.get(resolved_time_dim.lower())
+            if fixed_t:
+                resolved_time_dim = fixed_t
+                corrections["time_dimension"] = fixed_t
+            else:
+                resolved_time_dim = time_cols[0] if time_cols else None
+                corrections["time_dimension"] = resolved_time_dim
+
+        if (ir.time_granularity or ir.intent == "trend") and not resolved_time_dim:
             if time_cols:
                 warnings.append(
-                    f"time_granularity='{ir.time_granularity}' without time_dimension — "
+                    f"time_granularity='{ir.time_granularity or 'month'}' without time_dimension — "
                     f"auto-set to '{time_cols[0]}'."
                 )
-                corrections["time_dimension"] = time_cols[0]
-                # Also ensure it's in dimensions
-                current_dims = corrections.get("dimensions", list(ir.dimensions))
-                if time_cols[0] not in current_dims:
-                    current_dims = [time_cols[0]] + current_dims
-                    corrections["dimensions"] = current_dims
+                resolved_time_dim = time_cols[0]
+                corrections["time_dimension"] = resolved_time_dim
             else:
                 warnings.append(
                     "time_granularity specified but no date columns found in schema."
                 )
+
+        if (ir.time_granularity or ir.intent == "trend") and resolved_time_dim:
+            current_dims = corrections.get("dimensions", list(ir.dimensions))
+            if resolved_time_dim not in current_dims:
+                corrections["dimensions"] = [resolved_time_dim] + current_dims
 
         # ── Build corrected IR if needed ──────────────────────────────────────
         corrected_ir: Optional[QueryIR] = None

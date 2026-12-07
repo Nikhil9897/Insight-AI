@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Sparkles, AlertTriangle, ArrowRight,
-  BookOpen, Search, MessageSquare, Clock, Lightbulb, X,
+  BookOpen, Search, MessageSquare, Clock, Lightbulb, X, Loader2,
 } from 'lucide-react';
 import { Dataset, QueryResult, ChatResult } from '../types';
 import { Button } from './ui/Button';
@@ -22,6 +22,11 @@ const QUERY_TYPE_META: Record<string, { label: string; icon: React.ReactNode }> 
   conversational: { label: 'Q&A', icon: <MessageSquare className="h-3 w-3" /> },
 };
 
+const SUGGESTIONS_CACHE = new Map<
+  string,
+  { understanding: string; suggestions: string[] }
+>();
+
 export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
   dataset,
   onExecuteQuery,
@@ -30,98 +35,132 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
   error,
 }) => {
   const [promptInput, setPromptInput] = useState('');
+  const [verifiedSuggestions, setVerifiedSuggestions] = useState<string[] | null>(null);
+  const [datasetUnderstanding, setDatasetUnderstanding] = useState<string>('');
+  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
 
-  const colNames = dataset.summary?.columns?.map((c) => c.name) || [];
-  const numCols = dataset.summary?.columns?.filter((c) => c.type === 'number').map((c) => c.name) || [];
-  const strCols = dataset.summary?.columns?.filter((c) => c.type === 'string' || c.distinctCount <= 10).map((c) => c.name) || [];
-  const mainNum = numCols[0] || colNames[0] || 'metric';
-  const mainCat = strCols[0] || colNames[0] || 'group';
+  const cacheKey = `${dataset.id}_${dataset.summary?.rowCount || 0}_${dataset.summary?.columnCount || 0}`;
 
-  const getSmarterSuggestions = (): string[] => {
-    // Extract actual columns present in active dataset
-    const availableCols = dataset.summary?.columns?.map((c) => c.name) ||
-      (dataset.data && dataset.data[0] ? Object.keys(dataset.data[0]) : []);
+  useEffect(() => {
+    let cancelled = false;
+    const cached = SUGGESTIONS_CACHE.get(cacheKey);
+    if (cached) {
+      setVerifiedSuggestions(cached.suggestions);
+      setDatasetUnderstanding(cached.understanding);
+      setIsLoadingSuggestions(false);
+      return;
+    }
 
-    if (!availableCols || availableCols.length === 0) {
+    if (!dataset?.data || dataset.data.length === 0) {
+      setVerifiedSuggestions(null);
+      setDatasetUnderstanding('');
+      return;
+    }
+
+    setVerifiedSuggestions(null);
+    setDatasetUnderstanding('');
+    setIsLoadingSuggestions(true);
+
+    fetch('/api/intelligence/suggestions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userQuery: '__suggestions__',
+        datasetRows: dataset.data.slice(0, 1500),
+        columnsProfile: dataset.summary?.columns || [],
+        datasetName: dataset.name,
+        datasetSummary: dataset.summary,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const prompts: string[] = Array.isArray(data.suggestions)
+          ? data.suggestions
+              .map((s: any) => (typeof s === 'string' ? s : s?.prompt))
+              .filter(Boolean)
+              .slice(0, 5)
+          : [];
+        const understanding = typeof data.datasetUnderstanding === 'string' ? data.datasetUnderstanding : '';
+        if (prompts.length > 0) {
+          SUGGESTIONS_CACHE.set(cacheKey, { understanding, suggestions: prompts });
+          setVerifiedSuggestions(prompts);
+          setDatasetUnderstanding(understanding);
+        }
+      })
+      .catch(() => {
+        // Fallback silently to clean local heuristic
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingSuggestions(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, dataset]);
+
+  const getFallbackSuggestions = (): string[] => {
+    const rowCount = dataset.summary?.rowCount || dataset.data?.length || 0;
+    const colsProfile = dataset.summary?.columns || [];
+    const availableCols = colsProfile.map((c) => c.name);
+
+    if (availableCols.length === 0) {
       return ['Summarize this dataset', 'What columns are available?', 'Are there any missing values?'];
     }
 
     const isIdCol = (name: string) => {
-      const n = name.toLowerCase();
-      return (n.endsWith('id') && n !== 'customerid') || n === 'id' || n.includes('uuid') || n.includes('code');
+      const n = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const prof = colsProfile.find((c) => c.name === name);
+      const isUniqueId = rowCount > 15 && prof && prof.distinctCount >= rowCount * 0.75;
+      return n.endsWith('id') || n === 'id' || n.includes('uuid') || n.includes('code') || Boolean(isUniqueId);
     };
 
-    const numCols = dataset.summary?.columns
-      ?.filter((c) => c.type === 'number' && !isIdCol(c.name))
-      .map((c) => c.name) ||
-      availableCols.filter((c) => typeof dataset.data?.[0]?.[c] === 'number' && !isIdCol(c));
+    const rawNumCols = colsProfile
+      .filter((c) => c.type === 'number' && !isIdCol(c.name))
+      .map((c) => c.name);
+    const priorityMetricRe = /(sales|revenue|amount|profit|income|fare|price|turnover|total)/i;
+    const numCols = [
+      ...rawNumCols.filter((c) => priorityMetricRe.test(c)),
+      ...rawNumCols.filter((c) => !priorityMetricRe.test(c)),
+    ];
 
-    const catCols = dataset.summary?.columns
-      ?.filter((c) => (c.type === 'string' || c.distinctCount <= 15) && !isIdCol(c.name))
-      .map((c) => c.name) ||
-      availableCols.filter((c) => typeof dataset.data?.[0]?.[c] === 'string' && !isIdCol(c));
+    const catCols = colsProfile
+      .filter((c) => (c.type === 'string' || c.distinctCount <= 15) && !isIdCol(c.name) && c.distinctCount >= 2)
+      .map((c) => c.name);
 
-    const dateCols = dataset.summary?.columns
-      ?.filter((c) => c.type === 'datetime' || ['date', 'time', 'year', 'month', 'created', 'dt'].some((dk) => c.name.toLowerCase().includes(dk)))
-      .map((c) => c.name) ||
-      availableCols.filter((c) => ['date', 'time', 'year', 'month', 'created', 'dt'].some((dk) => c.toLowerCase().includes(dk)));
+    const dateCols = colsProfile
+      .filter((c) => c.type === 'datetime' || ['date', 'time', 'year', 'month', 'created'].some((dk) => c.name.toLowerCase().includes(dk)))
+      .map((c) => c.name);
 
-    const findCol = (terms: string[]) => availableCols.find((c) => terms.some((t) => c.toLowerCase().includes(t)));
+    const findCol = (terms: string[]) =>
+      catCols.find((c) => terms.some((t) => c.toLowerCase().includes(t)));
 
     const suggestions: string[] = [];
-
-    // 1. Time-Series Trend (ONLY IF a Date column and Numeric column exist in dataset)
-    if (dateCols.length > 0 && numCols.length > 0) {
-      const primaryMetric = numCols[0].replace(/_/g, ' ');
-      suggestions.push(`Monthly ${primaryMetric} trend`);
-    }
-
-    // 2. Metric by Categorical Dimension Breakdown
-    const mainCat = catCols.find((c) => !c.toLowerCase().includes('name')) || catCols[0];
     const mainNum = numCols[0];
+    const mainCat = catCols.find((c) => !c.toLowerCase().includes('name')) || catCols[0];
 
+    if (dateCols.length > 0 && mainNum) {
+      suggestions.push(`Monthly ${mainNum.replace(/_/g, ' ')} trend`);
+    }
     if (mainCat && mainNum) {
       suggestions.push(`${mainNum.replace(/_/g, ' ')} by ${mainCat.replace(/_/g, ' ')}`);
     }
-
-    // 3. Region / Geography (ONLY IF Region/State/City column exists in dataset)
-    const regionCol = findCol(['region', 'state', 'territory', 'zone', 'country', 'city']);
+    const regionCol = findCol(['region', 'state', 'country', 'city', 'category']);
     if (regionCol && mainNum && regionCol !== mainCat) {
       suggestions.push(`${mainNum.replace(/_/g, ' ')} by ${regionCol.replace(/_/g, ' ')}`);
-    }
-
-    // 4. Customer / Entity Ranking (ONLY IF Customer/Client column exists in dataset)
-    const customerCol = findCol(['customer', 'client', 'buyer']);
-    if (customerCol && mainNum) {
-      suggestions.push(`Top ${customerCol.replace(/_/g, ' ')}s by ${mainNum.replace(/_/g, ' ')}`);
     } else if (catCols[1] && mainNum) {
-      suggestions.push(`Top 10 ${catCols[1].replace(/_/g, ' ')} by ${mainNum.replace(/_/g, ' ')}`);
+      suggestions.push(`Top 5 ${catCols[1].replace(/_/g, ' ')} by ${mainNum.replace(/_/g, ' ')}`);
     }
 
-    // 5. Average Secondary Metric (ONLY IF a secondary numeric column and category column exist)
-    const secNum = numCols.find((c) => c !== mainNum);
-    const segmentCol = findCol(['segment', 'category', 'department', 'type', 'group']);
-    if (secNum && segmentCol) {
-      suggestions.push(`Average ${secNum.replace(/_/g, ' ')} by ${segmentCol.replace(/_/g, ' ')}`);
-    } else if (secNum && mainCat) {
-      suggestions.push(`Average ${secNum.replace(/_/g, ' ')} by ${mainCat.replace(/_/g, ' ')}`);
-    }
-
-    // Fallback if dataset has minimal columns
-    if (suggestions.length === 0 && mainCat) {
-      suggestions.push(`Record count by ${mainCat.replace(/_/g, ' ')}`);
-    }
-
-    // Deduplicate & return strictly grounded suggestions
-    return Array.from(new Set(suggestions));
+    return [
+      ...Array.from(new Set(suggestions)).slice(0, 3),
+      'Summarize this dataset',
+      'What columns are available?',
+    ].slice(0, 5);
   };
 
-  // Combined suggestions — balanced mix of dataset-grounded SQL prompts and quick Q&A
-  const allSuggestions = [
-    ...getSmarterSuggestions().slice(0, 3),
-    'Summarize this dataset',
-    'What columns are available?',
-  ].slice(0, 5);
+  const allSuggestions = verifiedSuggestions ?? getFallbackSuggestions();
 
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -140,22 +179,20 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
       {/* ── Query Input ─────────────────────────────────── */}
       <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-soft-xs">
         {/* Heading */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="mb-4">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
               <Sparkles className="h-3.5 w-3.5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 leading-tight">Query Console</h2>
-              <p className="text-xs text-slate-400">
-                Ask about <span className="text-slate-600 font-medium">{dataset.name}</span> in plain English
+              <p className="text-xs text-slate-400 truncate">
+                {datasetUnderstanding || (
+                  <>Ask about <span className="text-slate-600 font-medium">{dataset.name}</span> in plain English</>
+                )}
               </p>
             </div>
           </div>
-
-          <span className="text-[11px] font-medium text-slate-400 bg-slate-50 border border-slate-200/70 px-2.5 py-1 rounded-full">
-            Groq QueryIR · DuckDB
-          </span>
         </div>
 
         {/* Input bar */}
@@ -204,7 +241,10 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
 
         {/* Suggestion chips */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-slate-400 mr-1">Try:</span>
+          <span className="text-[11px] font-medium text-slate-400 mr-1 inline-flex items-center gap-1">
+            <span>Try:</span>
+            {isLoadingSuggestions && <Loader2 className="h-3 w-3 animate-spin text-slate-400" />}
+          </span>
           {allSuggestions.map((q, idx) => (
             <motion.button
               key={idx}

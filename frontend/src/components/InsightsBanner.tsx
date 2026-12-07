@@ -36,10 +36,9 @@ export const InsightsBanner: React.FC<InsightsBannerProps> = ({ insights, stats,
           <Lightbulb className="h-4 w-4 text-amber-500 shrink-0" />
           <span className="text-sm font-semibold text-slate-900">Key Findings</span>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          <span>Verified by DuckDB</span>
-        </div>
+        <span className="text-[11px] text-slate-400 font-medium">
+          Data-backed summary
+        </span>
       </div>
 
       <div className="p-5 space-y-4">

@@ -39,11 +39,11 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
   const vizMs = activeQueryResult.performanceBreakdown?.vizMs || Math.round(totalMs * 0.3);
 
   const pipelineStages = [
-    'Groq QueryIR',
-    'Semantic Validation',
-    'Dialect SQL',
-    'Dry-Run Check',
-    'DuckDB Execution',
+    'Intent Understanding',
+    'Schema Validation',
+    'SQL Compilation',
+    'Verification',
+    'Result Synthesis',
   ];
 
   const tabs = [
@@ -85,7 +85,7 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
           className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-lg px-2.5 py-1 transition-colors cursor-pointer"
         >
           <Code2 className="h-3.5 w-3.5 text-slate-500" />
-          <span>{isTelemetryOpen ? 'Hide SQL & IR' : 'Inspect SQL & IR'}</span>
+          <span>{isTelemetryOpen ? 'Hide SQL' : 'Inspect SQL'}</span>
           {isTelemetryOpen ? <ChevronUp className="h-3.5 w-3.5 text-slate-400" /> : <ChevronDown className="h-3.5 w-3.5 text-slate-400" />}
         </button>
       </div>
@@ -167,11 +167,11 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
                     <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{totalMs}ms</div>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                    <div className="text-[11px] font-medium text-slate-500">Groq IR Parsing</div>
+                    <div className="text-[11px] font-medium text-slate-500">Intent Parsing</div>
                     <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{llmMs}ms</div>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                    <div className="text-[11px] font-medium text-slate-500">DuckDB Execution</div>
+                    <div className="text-[11px] font-medium text-slate-500">Query Execution</div>
                     <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{sqlMs}ms</div>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">

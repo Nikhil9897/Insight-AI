@@ -10,10 +10,10 @@ SEMANTIC_ROLE_ALIASES: Dict[str, List[str]] = {
     'Volume Metric': ['quantity', 'qty', 'units', 'unitsold', 'items', 'volume'],
     'Percentage Metric': ['discount', 'tax', 'rate', 'marginrate', 'pct', 'percent', 'percentage'],
     'Geography': ['region', 'city', 'shipcity', 'state', 'shipstate', 'country', 'shipcountry', 'territory', 'zone', 'area', 'district', 'zipcode'],
-    'Customer Dimension': ['customer', 'customername', 'customerid', 'client', 'buyer', 'consumer', 'account', 'customersegment', 'segment'],
-    'Product Hierarchy': ['category', 'categoryname', 'subcategory', 'product', 'productname', 'productid', 'sku', 'item', 'itemname', 'brand'],
+    'Customer Dimension': ['customer', 'customername', 'client', 'buyer', 'consumer', 'account', 'customersegment', 'segment'],
+    'Product Hierarchy': ['category', 'categoryname', 'subcategory', 'product', 'productname', 'sku', 'item', 'itemname', 'brand'],
     'Time Dimension': ['orderdate', 'createddate', 'transactiondate', 'date', 'shipdate', 'year', 'month', 'timestamp', 'day', 'quarter'],
-    'Identifier': ['orderid', 'id', 'transactionid', 'uuid', 'rowid', 'code']
+    'Identifier': ['orderid', 'customerid', 'productid', 'userid', 'clientid', 'accountid', 'id', 'transactionid', 'uuid', 'rowid', 'code']
 }
 
 class DatasetBrain:
@@ -100,6 +100,26 @@ class DatasetBrain:
                 identifiers.append(col_name)
             else:
                 dimensions.append(col_name)
+
+        # Rank metrics by business importance so primary revenue/profit KPIs precede volumes/rates
+        _METRIC_PRIORITY = {
+            'Revenue Metric': 0,
+            'Profit Metric': 1,
+            'Volume Metric': 2,
+            'Numeric Measure': 3,
+            'Percentage Metric': 4,
+        }
+        metrics.sort(key=lambda m: _METRIC_PRIORITY.get(semantic_roles.get(m, 'Numeric Measure'), 3))
+
+        # Estimate distinct monthly buckets available in detected time columns
+        time_periods_count = 0
+        if time_columns and not df.empty:
+            try:
+                parsed_dates = pd.to_datetime(df[time_columns[0]], errors='coerce')
+                valid_months = parsed_dates.dropna().dt.to_period('M').nunique()
+                time_periods_count = int(valid_months)
+            except Exception:
+                time_periods_count = 0
 
         domain, domain_conf = cls.classify_domain(all_roles_list)
 
@@ -211,6 +231,7 @@ class DatasetBrain:
             'metrics': metrics,
             'dimensions': dimensions,
             'time_columns': time_columns,
+            'time_periods_count': time_periods_count,
             'identifiers': identifiers,
             'semantic_roles': semantic_roles,
             'columns': list(col_stats.keys()),

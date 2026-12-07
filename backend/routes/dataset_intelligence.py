@@ -46,19 +46,18 @@ async def get_dataset_capabilities(req: QueryExecutionRequest):
 @router.post("/suggestions")
 async def get_algorithmic_suggestions(req: QueryExecutionRequest):
     """
-    Layer 3.2 Endpoint: Algorithmic Ranked Suggestions.
-    Returns candidate questions generated algorithmically with star ratings (3 to 5 stars).
+    Layer 3.2 Endpoint: Dataset-Understood & DuckDB-Verified Suggestions.
+    Inspects dataset rows & columns via DatasetBrain + Groq, dry-runs candidate queries,
+    and returns verified suggestions alongside a dataset understanding summary.
     """
     dataset_rows = req.datasetRows
     if not dataset_rows:
         raise HTTPException(status_code=400, detail="datasetRows cannot be empty.")
 
     df = pd.DataFrame(dataset_rows)
-    brain_profile = DatasetBrain.build_brain_profile(df, dataset_name=req.datasetName or "Dataset")
-    suggestions = SuggestionEngine.generate_ranked_suggestions(brain_profile)
-    return {
-        'suggestions': suggestions
-    }
+    dataset_name = req.datasetName or "Dataset"
+    brain_profile = DatasetBrain.build_brain_profile(df, dataset_name=dataset_name)
+    return SuggestionEngine.generate_verified_suggestions(df, dataset_name, brain_profile)
 
 @router.post("/autocomplete")
 async def get_grammar_autocomplete(req: Dict[str, Any]):

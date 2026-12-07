@@ -282,11 +282,15 @@ class IRSQLGenerator:
         filters = ir.filters
         sort = ir.sort
 
-        # Find the date dimension
+        # Find the date dimension (check dimensions first, then ir.time_dimension)
         date_dim = next(
             (d for d in dims if any(k in d.lower() for k in ["date", "month", "year", "time", "timestamp"])),
-            dims[0] if dims else None,
+            None,
         )
+        if not date_dim and ir.time_dimension:
+            date_dim = ir.time_dimension
+        if not date_dim and dims:
+            date_dim = dims[0]
         non_date_dims = [d for d in dims if d != date_dim]
 
         select_parts: List[str] = []
@@ -331,33 +335,29 @@ class IRSQLGenerator:
         return sql, explanation
 
     def _granularity_expr(self, col: str, gran: Optional[str]) -> str:
-        """Return DuckDB expression for date truncation.
-        Works with both DATE/TIMESTAMP columns and VARCHAR columns that contain ISO dates.
-        Uses SUBSTR-based approach which works reliably on both types.
-        """
+        """Return DuckDB expression for date truncation across ISO and common CSV date strings."""
         qcol = _q(col)
-        # Use SUBSTR on string representation — avoids STRFTIME type issues
+        parsed_ts = (
+            f"COALESCE("
+            f"TRY_CAST({qcol} AS TIMESTAMP), "
+            f"TRY_STRPTIME(CAST({qcol} AS VARCHAR), '%m/%d/%Y'), "
+            f"TRY_STRPTIME(CAST({qcol} AS VARCHAR), '%d/%m/%Y'), "
+            f"TRY_STRPTIME(CAST({qcol} AS VARCHAR), '%d-%m-%Y'), "
+            f"TRY_STRPTIME(CAST({qcol} AS VARCHAR), '%Y/%m/%d')"
+            f")"
+        )
         if gran == "year":
-            return f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 4)"
+            return f"COALESCE(STRFTIME({parsed_ts}, '%Y'), SUBSTR(CAST({qcol} AS VARCHAR), 1, 4))"
         elif gran == "quarter":
-            # Extract YYYY and calculate quarter from month digit
             return (
-                f"CONCAT("
-                f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 4), "
-                f"'-Q', "
-                f"CAST((CAST(SUBSTR(CAST({qcol} AS VARCHAR), 6, 2) AS INT) + 2) / 3 AS VARCHAR)"
-                f")"
+                f"COALESCE("
+                f"CONCAT(STRFTIME({parsed_ts}, '%Y'), '-Q', CAST(((EXTRACT(MONTH FROM {parsed_ts}) - 1) // 3 + 1) AS INT)), "
+                f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 7))"
             )
-        elif gran == "month":
-            return f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 7)"
-        elif gran == "week":
-            # ISO week is tricky with SUBSTR — approximate with 7-day buckets
-            return f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 7)"
         elif gran == "day":
-            return f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 10)"
+            return f"COALESCE(STRFTIME({parsed_ts}, '%Y-%m-%d'), SUBSTR(CAST({qcol} AS VARCHAR), 1, 10))"
         else:
-            # Default: month
-            return f"SUBSTR(CAST({qcol} AS VARCHAR), 1, 7)"
+            return f"COALESCE(STRFTIME({parsed_ts}, '%Y-%m'), SUBSTR(CAST({qcol} AS VARCHAR), 1, 7))"
 
     # ------------------------------------------------------------------
     # Distribution
