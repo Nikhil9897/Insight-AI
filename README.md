@@ -1,209 +1,214 @@
 <div align="center">
 
-# 🚀 InsightAI — AI Data Analytics Platform
+# InsightAI — AI Data Analytics Platform
 
-**Talk to your data in plain English. Driven by an enterprise-grade NL2SQL Engine & Hybrid LLM Routing.**
+**Talk to your data in plain English. Powered by Groq Cloud QueryIR synthesis, Semantic Validation, and deterministic DuckDB execution.**
 
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-6.0-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![DuckDB](https://img.shields.io/badge/DuckDB-1.1-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)](https://duckdb.org/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-4.0-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-6.2-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![DuckDB](https://img.shields.io/badge/DuckDB-1.0+-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)](https://duckdb.org/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-4.1-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 
 </div>
 
 ---
 
-## 🌟 Overview
+## Overview
 
-**InsightAI** is a next-generation data analytics workspace that transforms natural language questions into accurate SQL, executable analytical pipelines, and rich interactive visualizations. 
+**InsightAI** is an AI-native data analytics workspace that converts natural-language prompts into validated SQL, interactive charts, KPI summaries, and grounded dataset Q&A.
 
-Designed for both technical teams and non-technical business analysts, InsightAI features a **Precision-First NL2SQL Engine** with multi-tier fuzzy schema grounding, pre-SQL query validation, and dry-run SQL auto-repair.
+Rather than letting an LLM write arbitrary raw SQL directly against user data, InsightAI compiles user questions into a typed **Query Intermediate Representation (`QueryIR`)**, validates every metric, dimension, filter, and time column against **`DatasetBrain`**, and generates deterministic **DuckDB** SQL cleanly.
 
-### 🛡️ Multi-Provider Hybrid LLM Failover System
+### Architecture & Routing Pipeline
 
-```
-[ User Query ]
+```text
+[ User Prompt ]
       │
       ▼
-┌──────────────┐     Fallback     ┌───────────────────┐
-│  Groq Engine │ ────────────────►│ Local Rule Engine │
-│ (Cloud Fast) │  (No Key/Error)  │  (Deterministic)  │
-└──────────────┘                  └───────────────────┘
+┌────────────────────────────────────┐
+│  ResponseRouter &                  │   Ambiguous?    ┌────────────────────────────┐
+│  QueryUnderstandingEngine          │ ──────────────► │ Groq Disambiguation Gate   │
+└────────────────────────────────────┘                 └────────────────────────────┘
+      │
+      ├──► Dataset Q&A (Schema / Quality / Overview / Conceptual)
+      │         └─► Groq LLM grounded in DatasetBrain facts
+      │
+      └──► Analytical SQL & Charts (Trends, Rankings, Aggregations, Filters)
+                └─► Groq QueryIR (qwen/qwen3.8-27b → openai/gpt-oss-20b)
+                      └─► SemanticValidator (Auto-correction & grounding)
+                            └─► IRSQLGenerator ──► DuckDB Execution ──► SmartChart & Insights
 ```
 
-1. **Groq Engine** — Ultra-fast primary cloud inference for low-latency query generation.
-2. **Deterministic Local Rule Engine** — Zero-dependency offline fallback when the Groq API is unavailable.
+- **Groq Cloud Primary + Deterministic Local Fallback:** Analytical IR compilation and basic dataset Q&A use Groq (`qwen/qwen3.8-27b` primary, `openai/gpt-oss-20b` fallback). If Groq is unconfigured or unavailable, requests fall back cleanly to the built-in deterministic NL2SQL rule engine.
+- **Dataset-Understood & DuckDB-Verified `Try:` Recommendations:** On dataset load, `/api/intelligence/suggestions` profiles rows, columns, null rates, cardinalities, and time spans via `DatasetBrain` + Groq, proposes dataset-specific questions (avoiding raw high-cardinality ID groupings), and dry-runs candidates on DuckDB before displaying them.
 
 ---
 
-## 📸 Screenshots
+## Screenshots
 
 <div align="center">
 
-### 📊 Landing Page & Analytics Console
+### Landing Page & Interactive Sandbox
 ![Landing Page](screenshots/landing_page.png)
 
-### 📈 Interactive Dashboards & Smart Visualizations
+### Interactive Dashboards & Smart Visualizations
 ![Dashboard](screenshots/dashboard.png)
 
-### 🔒 Authentication & Workspace Management
+### Authentication & Workspace Management
 ![Sign In Page](screenshots/sign_in_page.png)
 
 </div>
 
 ---
 
-## 📁 Repository Structure
-
-The workspace is organized into clean, decoupled **Frontend** and **Backend** modules:
+## Repository Structure
 
 ```text
 insightai-–-ai-data-analytics/
 ├── frontend/                     # React 19 + TypeScript + Vite Application
-│   ├── src/                      # UI Components, State Management & Hooks
-│   ├── index.html                # Entry point HTML
-│   ├── vite.config.ts            # Vite bundler configuration
-│   ├── tsconfig.json             # TypeScript configuration
-│   ├── server.ts                 # Dev / Production server wrapper
-│   ├── package.json              # Frontend dependencies
-│   └── node_modules/             # Node packages
+│   ├── src/
+│   │   ├── components/           # LandingPage, Query Console, KPI/Insight Cards, SmartChart, Auth UI
+│   │   ├── context/              # AuthContext (Firebase Auth + isolated Guest Demo Mode)
+│   │   ├── hooks/                # Workspace persistence hooks
+│   │   ├── lib/                  # Firebase config & client-side dataset profiler
+│   │   └── data/                 # Built-in sample datasets
+│   ├── index.html
+│   ├── vite.config.ts            # Root .env loading + /api dev proxy
+│   └── package.json
 │
 ├── backend/                      # FastAPI + DuckDB Analytical Engine
-│   ├── main.py                   # FastAPI server entry point
-│   ├── config.py                 # Pydantic Settings & Environment loader
-│   ├── database.py               # SQLite / PostgreSQL persistence layer
-│   ├── routes/                   # API routes (analytics, datasets, intelligence)
-│   ├── services/                 # Business logic, profilers & capability discovery
-│   ├── nl2sql_engine/            # Multi-stage NL2SQL Pipeline (Parser, Resolver, Validator)
-│   ├── tests/                    # Comprehensive Pytest test suite (200+ tests)
-│   ├── requirements.txt          # Python dependencies
-│   └── .venv/                    # Python virtual environment
+│   ├── main.py                   # FastAPI entrypoint & static SPA server
+│   ├── config.py                 # Pydantic settings (.env)
+│   ├── database.py               # SQLAlchemy engine (Supabase PostgreSQL / SQLite) + auto-migrations
+│   ├── models/                   # DB & Pydantic API schemas
+│   ├── routes/                   # analytics, auth, chat, connectors, dataset_intelligence, workspace_persistence
+│   ├── services/                 # DatasetBrain, QueryUnderstandingEngine, ResponseRouter, SemanticValidator, IRSQLGenerator, SuggestionEngine, LLM Manager
+│   ├── nl2sql_engine/            # Deterministic NL2SQL resolver & SQL builder fallback
+│   ├── tests/                    # Pytest test suite (220+ tests)
+│   └── requirements.txt
 │
-├── .env.example                  # Environment configuration template
-├── README.md                     # Project documentation
-└── render.yaml / vercel.json     # Deployment configurations
+├── api/                          # Serverless entrypoint helpers
+├── .env.example                  # Root environment configuration template
+├── package.json                  # Root build/dev scripts
+├── render.yaml / vercel.json     # Deployment manifests
+├── supabase_rls_enable.sql       # Row-Level Security SQL for Supabase PostgreSQL
+└── README.md
 ```
 
 ---
 
-## ✨ Core Features
+## Core Features
 
 | Feature | Description |
 | :--- | :--- |
-| **🧠 Precision NL2SQL Engine** | Multi-stage pipeline: Intent Parsing ➔ Schema Grounding ➔ Query IR ➔ SQL Generation ➔ Dry-Run Auto-Repair. |
-| **⚡ DuckDB In-Memory Execution** | Analytical query execution engine capable of scanning millions of rows in milliseconds. |
-| **📊 Smart Auto-Visualizations** | Automated chart type detection (Bar, Line, Area, Scatter, Pie, KPI Cards) based on query semantics. |
-| **🔍 Dataset Profiler & Discovery** | Automatic column classification, data health checks, distribution detection, and capability suggestion. |
-| **📂 Multi-Format Ingestion** | Support for CSV, Excel (`.xlsx`, `.xls`), SQLite, and direct PostgreSQL database connections. |
-| **🔐 Supabase & SQLite Persistence** | Secure multi-tenant workspace state, query history, saved dashboards, and user preferences. |
+| **Groq QueryIR + Semantic Validation** | Translates plain English into structured `QueryIR`, validates columns/values against `DatasetBrain`, and compiles safe DuckDB SQL. |
+| **Unified SQL vs. Dataset Q&A Routing** | Distinguishes analytical queries (including broad prompts like `"monthly trend analysis"`) from schema, data-quality, and overview questions. |
+| **Verified `Try:` Recommendations** | Uses Groq dataset understanding + DuckDB dry-run checks so every suggested analytical chip returns valid, non-empty chartable results. |
+| **Smart Auto-Visualizations & Clean UI** | Auto-selects Bar, Line, Area, Pie/Donut, Scatter, Box Plot, Heatmap, or minimal KPI cards, with a collapsible SQL & Query Plan inspector drawer. |
+| **Dataset Profiling & Health Scoring** | Computes null rates, duplicates, distinct counts, numeric stats, currency formatting, and AI executive summaries. |
+| **Multi-Source Connectors** | Supports CSV, Excel (`.xlsx`, `.xls`), PostgreSQL / Supabase, MySQL, and SQLite. |
+| **Firebase Auth & Isolated Guest Demo** | Supports Google Sign-In & email/password via Firebase with Supabase workspace persistence, plus an isolated Guest Demo mode without upload or save clutter. |
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
-### **Frontend**
-- **Framework**: React 19 + TypeScript 5.7 + Vite 6
-- **Styling**: Tailwind CSS 4 + Lucide Icons + Framer Motion
-- **Visualization**: Recharts + Custom Canvas Renderers
-- **State & Utilities**: Zustand / React Hooks + TanStack Query
+### Frontend
+- **Core:** React 19, TypeScript ~5.8, Vite 6.2
+- **Styling & Motion:** Tailwind CSS 4, Lucide React, Motion
+- **Charts & Parsing:** Recharts 3.10, PapaParse
+- **Authentication:** Firebase Authentication (`firebase` v12)
 
-### **Backend**
-- **Core Server**: Python 3.12 + FastAPI + Uvicorn
-- **Engine**: DuckDB 1.1 + Pandas + NumPy + Polars
-- **Persistence**: SQLAlchemy 2 + SQLite / PostgreSQL (Supabase)
-- **AI/LLM Integrations**: Groq SDK
+### Backend
+- **API Server:** Python 3.10+, FastAPI, Uvicorn, Pydantic v2
+- **Analytics Engine:** DuckDB 1.0+, Pandas
+- **AI / LLM:** Groq Python SDK (`qwen/qwen3.8-27b` and `openai/gpt-oss-20b`)
+- **Database & Connectors:** SQLAlchemy 2, PostgreSQL / Supabase (`psycopg2-binary`), MySQL (`pymysql`), SQLite, OpenPyXL
 
 ---
 
-## 🚀 Quick Start Guide
+## Quick Start Guide
 
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (v18+)
 - [Python](https://www.python.org/) (v3.10+)
 
----
+### 1. Environment Configuration
 
-### 1. Environment Setup
-
-Copy `.env.example` to `.env` in the root folder:
+Copy `.env.example` to `.env` in the repository root and fill in your credentials:
 
 ```bash
 cp .env.example .env
 ```
 
-Configure your LLM provider API keys in `.env`:
-
 ```env
-# LLM Provider Configuration (groq)
 LLM_PROVIDER=groq
-
-# API Keys
 GROQ_API_KEY="your_groq_api_key"
 
-# Database Persistence
-SUPABASE_DATABASE_URL="postgresql://user:password@host:6543/postgres"
+# Optional Supabase PostgreSQL persistence (falls back cleanly to local SQLite if unset)
+SUPABASE_DATABASE_URL="postgresql://postgres.[project-id]:YOUR_PASSWORD@aws-0-[region].pooler.supabase.com:6543/postgres"
+
+# Optional Firebase client config (Vite reads these from root .env automatically)
+VITE_FIREBASE_API_KEY="..."
+VITE_FIREBASE_AUTH_DOMAIN="..."
+VITE_FIREBASE_PROJECT_ID="..."
+VITE_FIREBASE_STORAGE_BUCKET="..."
+VITE_FIREBASE_MESSAGING_SENDER_ID="..."
+VITE_FIREBASE_APP_ID="..."
 ```
+
+### 2. Install Dependencies
+
+```bash
+# Install frontend packages
+npm --prefix frontend install
+
+# Install backend packages
+python -m pip install -r backend/requirements.txt
+```
+
+### 3. Run the Application (Production Build + API on Port 3000)
+
+Build the React bundle and start the FastAPI server from the **repository root** (`backend.main:app` serves both the built SPA in `frontend/dist` and `/api/*`):
+
+```bash
+npm --prefix frontend run build
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 3000
+```
+
+- Web App: **`http://localhost:3000`**
+- Interactive API Docs: **`http://localhost:3000/docs`**
+
+*(Optional Dev Mode)*: Run `python -m uvicorn backend.main:app --reload --port 8000` from the repository root and `npm --prefix frontend exec vite` (`http://localhost:5173`, proxying `/api` to port `8000`).
 
 ---
 
-### 2. Frontend Setup
+## Verification & Tests
 
-Navigate to the `frontend/` directory and install Node dependencies:
+Run the backend Pytest suite from the **repository root**:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+python -m pytest backend/tests/ -q
 ```
 
-The frontend will start at **`http://localhost:5173`**.
-
----
-
-### 3. Backend Setup
-
-Navigate to the `backend/` directory, set up the virtual environment, and start the FastAPI server:
+Run the frontend TypeScript check and build check:
 
 ```bash
-cd backend
-
-# Create virtual environment (if not already present)
-python -m venv .venv
-
-# Activate environment (Windows PowerShell)
-.venv\Scripts\Activate.ps1
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run FastAPI server
-uvicorn main:app --reload --port 8000
-```
-
-The API documentation will be available interactive at **`http://localhost:8000/docs`**.
-
----
-
-## 🧪 Running Tests
-
-InsightAI includes a complete Pytest test suite covering NL2SQL parsing, schema resolution, and analytical routing:
-
-```bash
-cd backend
-python -m pytest tests/ -v
+npm --prefix frontend run lint
+npm --prefix frontend run build
 ```
 
 ---
 
 <div align="center">
 
-### 💡 Contributing & License
+### Contributing & License
 
-Contributions are welcome! Please open an issue or pull request to suggest features or fixes.
+Contributions are welcome. Open an issue or pull request to suggest improvements or fixes.
 
-Distributed under the MIT License. Built with ❤️ for AI-Driven Data Analytics.
+Distributed under the MIT License.
 
 </div>
