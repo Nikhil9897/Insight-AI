@@ -1,18 +1,45 @@
 import os
+import importlib.util
 import logging
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 logger = logging.getLogger("insightai.database")
 
+
+def normalize_postgres_url(raw_url: str) -> str:
+    """
+    Normalizes postgres/postgresql connection URIs so SQLAlchemy 2.0 and 2.1+
+    always bind to an installed PostgreSQL DBAPI driver (preferring psycopg2
+    for Supavisor pooler compatibility, falling back to psycopg v3 if needed).
+    """
+    url = (raw_url or "").strip()
+    if not url:
+        return ""
+
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+
+    has_psycopg2 = importlib.util.find_spec("psycopg2") is not None
+    has_psycopg3 = importlib.util.find_spec("psycopg") is not None
+
+    if url.startswith("postgresql+psycopg://") and not has_psycopg3 and has_psycopg2:
+        url = url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql+psycopg2://") and not has_psycopg2 and has_psycopg3:
+        url = url.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1)
+    elif url.startswith("postgresql://"):
+        if has_psycopg2:
+            url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+        elif has_psycopg3:
+            url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    return url
+
+
 # Check for Supabase PostgreSQL URL, fallback to local SQLite for Guest/Demo Mode
-SUPABASE_URL = os.getenv("SUPABASE_DATABASE_URL", "").strip()
+SUPABASE_URL = normalize_postgres_url(os.getenv("SUPABASE_DATABASE_URL", ""))
 
 if SUPABASE_URL:
-    # Ensure postgresql:// prefix (some providers give postgres://)
-    if SUPABASE_URL.startswith("postgres://"):
-        SUPABASE_URL = SUPABASE_URL.replace("postgres://", "postgresql://", 1)
-
     # Auto-encode unescaped '@' in password if multiple '@' symbols exist in URI
     prefix, _, rest = SUPABASE_URL.partition("://")
     if rest.count("@") > 1:

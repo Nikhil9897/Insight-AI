@@ -12,4 +12,4 @@ services:
       - key: SUPABASE_DATABASE_URL
         sync: false
       - key: PYTHON_VERSION
-        value: 3.12.0
+        value: 3.12.8
