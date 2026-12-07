@@ -81,7 +81,7 @@ def generate_local_sql_and_synthesis(
 ) -> Dict[str, Any]:
     """
     Deterministic rule-based SQL generator and statistical synthesis engine.
-    Used when Groq/Gemini API key is not configured, quota is reached, or offline.
+    Used when Groq API key is not configured, quota is reached, or offline.
     """
     if not dataset_rows:
         raise ValueError("No dataset rows available to query.")

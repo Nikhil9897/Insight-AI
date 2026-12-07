@@ -28,15 +28,14 @@ Designed for both technical teams and non-technical business analysts, InsightAI
 [ User Query ]
       │
       ▼
-┌──────────────┐     Fallback     ┌──────────────┐     Offline     ┌──────────────┐
-│  Groq Engine │ ────────────────►│ Gemini 2.0   │ ──────────────►│ Local Ollama │
-│ (Llama 3.3)  │   (API Error)    │  (Flash/Pro) │   (No Network) │ (Qwen/DeepS) │
-└──────────────┘                  └──────────────┘                 └──────────────┘
+┌──────────────┐     Fallback     ┌───────────────────┐
+│  Groq Engine │ ────────────────►│ Local Rule Engine │
+│ (Cloud Fast) │  (No Key/Error)  │  (Deterministic)  │
+└──────────────┘                  └───────────────────┘
 ```
 
-1. **Groq (Llama 3.3 70B)** — Ultra-fast primary inference for low-latency query generation.
-2. **Google Gemini (2.0 Flash / Pro)** — Deep logical reasoning for complex analytical queries.
-3. **Local Ollama (Qwen 2.5 / DeepSeek-R1)** — 100% offline fallback ensuring strict privacy and zero downtime.
+1. **Groq Engine** — Ultra-fast primary cloud inference for low-latency query generation.
+2. **Deterministic Local Rule Engine** — Zero-dependency offline fallback when the Groq API is unavailable.
 
 ---
 
@@ -115,7 +114,7 @@ insightai-–-ai-data-analytics/
 - **Core Server**: Python 3.12 + FastAPI + Uvicorn
 - **Engine**: DuckDB 1.1 + Pandas + NumPy + Polars
 - **Persistence**: SQLAlchemy 2 + SQLite / PostgreSQL (Supabase)
-- **AI/LLM Integrations**: Groq SDK + Google GenAI SDK + Ollama API
+- **AI/LLM Integrations**: Groq SDK
 
 ---
 
@@ -124,7 +123,6 @@ insightai-–-ai-data-analytics/
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (v18+)
 - [Python](https://www.python.org/) (v3.10+)
-- [Ollama](https://ollama.ai/) *(Optional, for local offline LLM support)*
 
 ---
 
@@ -139,14 +137,11 @@ cp .env.example .env
 Configure your LLM provider API keys in `.env`:
 
 ```env
-# LLM Provider Configuration (groq | gemini | ollama)
+# LLM Provider Configuration (groq)
 LLM_PROVIDER=groq
-OLLAMA_MODEL=qwen2.5:7b
-OLLAMA_HOST=http://localhost:11434
 
 # API Keys
 GROQ_API_KEY="your_groq_api_key"
-GEMINI_API_KEY="your_gemini_api_key"
 
 # Database Persistence
 SUPABASE_DATABASE_URL="postgresql://user:password@host:6543/postgres"

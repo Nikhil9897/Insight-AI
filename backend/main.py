@@ -96,7 +96,10 @@ async def health_check():
 
 
 # Static file serving for production React frontend SPA
-dist_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dist")
+project_root = os.path.dirname(os.path.dirname(__file__))
+frontend_dist_dir = os.path.join(project_root, "frontend", "dist")
+root_dist_dir = os.path.join(project_root, "dist")
+dist_dir = frontend_dist_dir if os.path.exists(frontend_dist_dir) else root_dist_dir
 if os.path.exists(dist_dir):
     assets_dir = os.path.join(dist_dir, "assets")
     if os.path.exists(assets_dir):

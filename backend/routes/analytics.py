@@ -16,7 +16,7 @@ from backend.models.schemas import (
     PerformanceBreakdown,
 )
 from backend.services.duckdb_service import execute_sql_on_data
-from backend.services.llm_service import generate_llm_content_with_fallback
+from backend.services.llm_service import generate_llm_content_with_fallback, has_configured_llm
 from backend.services.local_nl2sql_service import (
     generate_local_ai_profile,
     generate_local_sql_and_synthesis,
@@ -54,7 +54,7 @@ async def generate_dataset_profile(req: DatasetProfileRequest):
         # Dataset Memory & Caching
         d_memory = dataset_memory_service.get_or_create_memory(summary, sample_rows)
 
-        has_llm = bool(settings.LLM_PROVIDER == "ollama" or settings.GROQ_API_KEY or settings.GEMINI_API_KEY)
+        has_llm = has_configured_llm()
 
         if has_llm:
             prompt = f"""You are an executive Chief Data Officer and Lead Data Scientist.
@@ -143,6 +143,19 @@ async def execute_natural_language_query(req: QueryExecutionRequest):
 
     if not routed_res.get("requires_sql", True):
         execution_time_ms = max(1, int((time.time() - start_time) * 1000))
+        exec_path = routed_res.get("executionPath", "DatasetBrain Direct Resolution (No SQL Needed)")
+        used_groq_basic = "Groq" in exec_path
+        from backend.services.feedback_service import FeedbackService
+        FeedbackService.log_execution(
+            query=user_query,
+            capability=routed_res.get("capability", "BASIC_QA"),
+            confidence=float(routed_res.get("confidenceScore", 98)) / 100.0,
+            bypassed_llm=not used_groq_basic,
+            execution_plan={"capability": routed_res.get("capability"), "requires_sql": False},
+            sql=routed_res["sql"],
+            execution_time_ms=execution_time_ms,
+            status="success",
+        )
         return QueryResultResponse(
             query=user_query,
             sql=routed_res["sql"],
@@ -155,13 +168,13 @@ async def execute_natural_language_query(req: QueryExecutionRequest):
             executionTimeMs=execution_time_ms,
             timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
             confidenceScore=routed_res.get("confidenceScore", 98),
-            executionPath=routed_res.get("executionPath", "DatasetBrain Direct Resolution (No SQL Needed)"),
+            executionPath=exec_path,
             followUpQuestions=routed_res.get("followUpQuestions", []),
             datasetMemory=routed_res.get("datasetMemory") or d_memory.model_dump(),
         )
 
 
-    # Context Layer 2 & 3: Intent Parsing & Query Planning for SQL execution path
+    # Context Layer 2 & 3: Intent Parsing & Query Planning (baseline IR hint)
     t_sem_start = time.time()
     query_plan = query_planner_service.plan_query(user_query, all_columns, columns_profile)
     semantic_mappings = query_plan.semantic_mappings
@@ -182,151 +195,73 @@ async def execute_natural_language_query(req: QueryExecutionRequest):
     current_sql = ""
     query_result_rows: List[Dict[str, Any]] = []
     execution_success = False
+    used_groq = False
     execution_path = ""
     agentic_log: List[AgenticAttempt] = []
     t_duck_ms = 0
     t_llm_ms = 0
+    t_build_ms = 0
 
-    # --- PRECISION-FIRST NL2SQL ENGINE ROUTER ---
-    t_build_start = time.time()
-    col_type_map = {c.get('name', ''): c.get('type', 'string') for c in columns_profile} if columns_profile else {}
+    from backend.services.semantic_validator import SemanticValidator
+    from backend.services.few_shot_examples import get_few_shot_examples
+    from backend.services.dataset_brain import DatasetBrain
 
-    
-    # Process through Modular NL2SQL Engine
-    nl2sql_res = NL2SQLEngine.process(
-        query=user_query,
-        available_columns=all_columns,
-        column_types=col_type_map,
-        df_data=dataset_rows,
-        table_name="df",
-        dialect="duckdb"
+    has_llm = has_configured_llm()
+    brain_profile = routed_res.get("brain_profile") or DatasetBrain.build_brain_profile(
+        df_dataset, dataset_name=req.datasetName or "Dataset"
     )
-    t_build_ms = max(1, int((time.time() - t_build_start) * 1000))
+    value_index: dict = brain_profile.get("value_index", {})
+    col_meta: dict = brain_profile.get("column_metadata", {})
 
-    if nl2sql_res.get('is_valid') and nl2sql_res.get('sql'):
-        try:
-            engine_sql = nl2sql_res['sql']
-            t_duck_start = time.time()
-            res_rows, res_cols = execute_sql_on_data(engine_sql, dataset_rows)
-            t_duck_ms = max(1, int((time.time() - t_duck_start) * 1000))
-
-            if res_rows is not None and len(res_rows) > 0:
-                current_sql = engine_sql
-                query_result_rows = res_rows
-                execution_success = True
-                execution_path = "Precision NL2SQL Engine (Fuzzy Grounded & Dry-Run Verified)"
-                agentic_log.append(AgenticAttempt(
-                    attemptNumber=1,
-                    generatedSql=current_sql,
-                    status="success",
-                    reflectionNote="Fuzzy schema grounding & dry-run validation passed cleanly."
-                ))
-                logger.info(f"[NL2SQL Engine] SQL executed in {t_duck_ms}ms with fuzzy grounding.")
-        except Exception as build_err:
-            logger.info(f"[NL2SQL Engine] Dry-run SQL execution failed ({build_err}), falling back to LLM Recovery...")
-
-    # ── PATH B: Three-Tier Confidence Routing ─────────────────────────────────
-    # Tier 1 (conf ≥ 0.90): NL2SQL Engine result is trusted — already succeeded above.
-    # Tier 2 (conf 0.60–0.90): Run semantic validation to auto-correct the IR,
-    #         then re-try deterministic SQL before escalating to LLM.
-    # Tier 3 (conf < 0.60): LLM IR Refiner with rich DatasetBrain context + few-shot examples.
-
-    if not execution_success:
-        from backend.services.semantic_validator import SemanticValidator
-        from backend.services.few_shot_examples import get_few_shot_examples
-        from backend.services.dataset_brain import DatasetBrain
-
-        execution_path = "LLM IR Refiner → IR Deterministic SQL"
-        has_llm = bool(settings.LLM_PROVIDER == "ollama" or settings.GROQ_API_KEY or settings.GEMINI_API_KEY)
+    # ── PATH A (OPTION A): GROQ-FIRST IR GENERATION → VALIDATION → DUCKDB ────
+    if has_llm:
+        t_llm_start = time.time()
+        execution_path = "Groq LLM IR → SemanticValidator → Deterministic SQL (DuckDB)"
         last_error = ""
 
-        # Build a full DatasetBrain profile for context (used by both Tier 2 and Tier 3)
-        df_dataset = pd.DataFrame(dataset_rows)
-        brain_profile = DatasetBrain.build_brain_profile(df_dataset, dataset_name=req.datasetName or "Dataset")
-        value_index: dict = brain_profile.get("value_index", {})
-        col_meta: dict = brain_profile.get("column_metadata", {})
+        schema_lines = []
+        for col in all_columns:
+            meta = col_meta.get(col, {})
+            role = meta.get("business_role", "Dimension")
+            col_type = meta.get("type", "categorical")
+            agg = meta.get("aggregation", "NONE")
+            examples = meta.get("example_values", [])[:4]
+            ex_str = f" | samples: {examples}" if examples else ""
+            schema_lines.append(f"  - {col}: {col_type} [{role}] default_agg={agg}{ex_str}")
+        schema_block = "\n".join(schema_lines)
 
-        # ── TIER 2: Semantic Validation Auto-Correction ────────────────────────
-        if current_ir and current_ir.confidence >= 0.60:
-            val_result = SemanticValidator.validate(current_ir, brain_profile)
-            if val_result.is_valid and val_result.corrected_ir:
-                # Use the auto-corrected IR
-                corrected_ir_t2 = val_result.corrected_ir
-                try:
-                    corrected_sql_t2, _ = ir_sql_generator.generate(corrected_ir_t2, all_columns)
-                    res_rows_t2, res_cols_t2 = execute_sql_on_data(corrected_sql_t2, dataset_rows)
-                    if res_rows_t2 is not None and len(res_rows_t2) > 0:
-                        current_sql = corrected_sql_t2
-                        query_result_rows = res_rows_t2
-                        execution_success = True
-                        current_ir = corrected_ir_t2
-                        execution_path = "Semantic Validator Auto-Correction → Deterministic SQL"
-                        agentic_log.append(AgenticAttempt(
-                            attemptNumber=1,
-                            generatedSql=current_sql,
-                            status="success",
-                            reflectionNote=f"SemanticValidator auto-corrected IR. Warnings: {'; '.join(val_result.warnings)}"
-                        ))
-                        logger.info(f"[Tier2] SemanticValidator correction succeeded.")
-                except Exception as t2_err:
-                    logger.info(f"[Tier2] SemanticValidator correction failed ({t2_err}), escalating to LLM.")
+        vi_lines = [f'  "{val}" → {col}' for val, col in list(value_index.items())[:40]]
+        value_index_block = "\n".join(vi_lines) if vi_lines else "  (none)"
 
-        # ── TIER 3: LLM IR Refiner with Rich Context ──────────────────────────
-        if not execution_success and has_llm:
-            t_llm_start = time.time()
+        field_conf_block = ""
+        if current_ir:
+            field_conf_block = (
+                f"\nBaseline parser confidence hints:\n"
+                f"  intent={current_ir.intent_confidence:.2f}  "
+                f"metric={current_ir.metric_confidence:.2f}  "
+                f"dimension={current_ir.dimension_confidence:.2f}  "
+                f"filter={current_ir.filter_confidence:.2f}"
+            )
 
-            # Build compact schema block for LLM — semantic roles + sample values per column
-            schema_lines = []
-            for col in all_columns:
-                meta = col_meta.get(col, {})
-                role = meta.get("business_role", "Dimension")
-                col_type = meta.get("type", "categorical")
-                agg = meta.get("aggregation", "NONE")
-                examples = meta.get("example_values", [])[:4]
-                ex_str = f" | samples: {examples}" if examples else ""
-                schema_lines.append(
-                    f"  - {col}: {col_type} [{role}] default_agg={agg}{ex_str}"
-                )
-            schema_block = "\n".join(schema_lines)
+        current_ir_dict = current_ir.model_dump() if current_ir else {}
+        ir_for_prompt = {
+            k: v for k, v in current_ir_dict.items()
+            if k not in ("raw_query", "confidence_flags", "matched_columns",
+                         "intent_confidence", "metric_confidence",
+                         "dimension_confidence", "filter_confidence")
+        }
+        few_shot_block = get_few_shot_examples(brain_profile, max_examples=3)
 
-            # Build value_index block — shows LLM which words map to which columns
-            vi_lines = []
-            for val, col in list(value_index.items())[:40]:  # cap at 40 entries
-                vi_lines.append(f'  "{val}" → {col}')
-            value_index_block = "\n".join(vi_lines) if vi_lines else "  (none)"
+        _OP_ALIASES = {"=": "eq", "==": "eq", ">": "gt", "<": "lt", ">=": "gte", "<=": "lte"}
 
-            # Build per-field confidence hints to guide LLM correction focus
-            field_conf_block = ""
-            if current_ir:
-                field_conf_block = (
-                    f"\nPer-field confidence (fields < 0.80 need correction):\n"
-                    f"  intent={current_ir.intent_confidence:.2f}  "
-                    f"metric={current_ir.metric_confidence:.2f}  "
-                    f"dimension={current_ir.dimension_confidence:.2f}  "
-                    f"filter={current_ir.filter_confidence:.2f}"
-                )
+        for attempt in range(1, 4):
+            error_context = (
+                f"\nPREVIOUS IR FAILED — ERROR: {last_error}"
+                if attempt > 1 else ""
+            )
 
-            # Serialise current IR (strip large/noisy fields)
-            current_ir_dict = current_ir.model_dump() if current_ir else {}
-            ir_for_prompt = {
-                k: v for k, v in current_ir_dict.items()
-                if k not in ("raw_query", "confidence_flags", "matched_columns",
-                             "intent_confidence", "metric_confidence",
-                             "dimension_confidence", "filter_confidence")
-            }
-
-            # Domain-adaptive few-shot examples
-            few_shot_block = get_few_shot_examples(brain_profile, max_examples=3)
-
-            for attempt in range(1, 4):
-                error_context = (
-                    f"\nPREVIOUS IR FAILED — SQL ERROR: {last_error}"
-                    if attempt > 1 else ""
-                )
-
-                # ── Rich DatasetBrain-Aware IR Refiner Prompt ──────────────
-                prompt = f"""You are an expert Query Intent Analyst for the InsightAI analytics platform.
-Your ONLY job is to produce a corrected QueryIR (Intermediate Representation) JSON.
+            prompt = f"""You are an expert Query Intent Analyst for the InsightAI analytics platform.
+Your ONLY job is to produce an accurate QueryIR (Intermediate Representation) JSON for the user's question.
 Do NOT write SQL. SQL is generated deterministically from the IR you return.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -356,16 +291,16 @@ USER QUERY: "{user_query}"
 {field_conf_block}
 {conv_context}
 
-CURRENT IR (may be incorrect or low-confidence — correct it):
+BASELINE IR HINT (verify and improve as needed):
 {json.dumps(ir_for_prompt, indent=2)}
 {error_context}
 
-RETURN ONLY a corrected JSON IR with these exact fields:
+RETURN ONLY a JSON IR with these exact fields:
 {{
   "intent": "aggregation|ranking|filter|trend|distribution|statistical|comparison",
   "aggregation": "SUM|AVG|COUNT|MIN|MAX|COUNT_DISTINCT|null",
   "metric": "<exact column name from COLUMN SCHEMA above or null>",
-  "metrics": [],
+  "metrics": ["<exact column names>"],
   "dimensions": ["<exact column names from COLUMN SCHEMA above>"],
   "filters": [{{"column": "<col>", "operator": "eq|gt|lt|gte|lte|between|contains|in", "value": "<val>"}}],
   "sort": {{"column": "<column>", "direction": "ASC|DESC"}} or null,
@@ -373,6 +308,7 @@ RETURN ONLY a corrected JSON IR with these exact fields:
   "time_filter": null,
   "time_granularity": "day|week|month|quarter|year|null",
   "time_dimension": "<date column or null>",
+  "analysis_shape": "TIME_SERIES|TOP_N|CATEGORICAL|SINGLE_VALUE|DISTRIBUTION|COMPOSITION|CORRELATION",
   "statistical_function": null,
   "chart": "kpi|bar|line|scatter|pie|histogram|heatmap|treemap|table",
   "confidence": 0.95,
@@ -380,68 +316,132 @@ RETURN ONLY a corrected JSON IR with these exact fields:
   "is_data_quality": false,
   "is_metadata": false,
   "data_quality_type": null,
-  "reflectionNote": "One sentence explaining what you corrected and why."
+  "reflectionNote": "One sentence explaining how you mapped the query."
 }}
 
 STRICT RULES:
 1. ONLY use column names that exist exactly in COLUMN SCHEMA above — no invention.
-2. Use the CATEGORICAL VALUE INDEX to ground filter values to the correct column.
+2. Use the CATEGORICAL VALUE INDEX to ground filter values to the correct column, and do not group by single-value equality-filtered columns unless explicitly asked.
 3. Do NOT write any SQL.
 4. Return ONLY valid JSON — no markdown, no explanation outside the JSON."""
 
-                try:
-                    llm_res = generate_llm_content_with_fallback(prompt)
-                    parsed = json.loads(llm_res)
-                    reflection_note = parsed.pop("reflectionNote", "LLM corrected IR")
+            try:
+                llm_res = generate_llm_content_with_fallback(prompt)
+                parsed = json.loads(llm_res)
+                reflection_note = parsed.pop("reflectionNote", "Groq generated QueryIR")
 
-                    # Reconstruct a corrected QueryIR from LLM output
-                    corrected_ir = QueryIR(**{k: v for k, v in parsed.items() if k in QueryIR.model_fields})
+                # Normalize common IR field variations from LLM output
+                if not parsed.get("metric") and parsed.get("metrics"):
+                    parsed["metric"] = parsed["metrics"][0]
+                elif parsed.get("metric") and not parsed.get("metrics"):
+                    parsed["metrics"] = [parsed["metric"]]
+                if isinstance(parsed.get("filters"), list):
+                    for flt in parsed["filters"]:
+                        if isinstance(flt, dict) and flt.get("operator") in _OP_ALIASES:
+                            flt["operator"] = _OP_ALIASES[flt["operator"]]
 
-                    # Run semantic validation on the LLM output before compiling SQL
-                    val_check = SemanticValidator.validate(corrected_ir, brain_profile)
-                    if not val_check.is_valid:
-                        raise ValueError(
-                            f"LLM IR failed semantic validation: {'; '.join(val_check.errors)}"
-                        )
-                    if val_check.corrected_ir:
-                        corrected_ir = val_check.corrected_ir  # use auto-corrected version
+                corrected_ir = QueryIR(**{k: v for k, v in parsed.items() if k in QueryIR.model_fields})
 
-                    current_ir = corrected_ir
-
-                    # Compile SQL from the corrected IR (never from LLM output directly)
-                    corrected_sql, corrected_explanation = ir_sql_generator.generate(
-                        corrected_ir, all_columns
+                val_check = SemanticValidator.validate(corrected_ir, brain_profile)
+                if not val_check.is_valid:
+                    raise ValueError(
+                        f"LLM IR failed semantic validation: {'; '.join(val_check.errors)}"
                     )
+                if val_check.corrected_ir:
+                    corrected_ir = val_check.corrected_ir
 
-                    t_duck_start = time.time()
-                    res_rows, res_cols = execute_sql_on_data(corrected_sql, dataset_rows)
-                    t_duck_ms += max(1, int((time.time() - t_duck_start) * 1000))
+                current_ir = corrected_ir
 
-                    current_sql = corrected_sql
+                t_compile_start = time.time()
+                corrected_sql, _ = ir_sql_generator.generate(corrected_ir, all_columns)
+                t_build_ms += max(1, int((time.time() - t_compile_start) * 1000))
+
+                t_duck_start = time.time()
+                res_rows, res_cols = execute_sql_on_data(corrected_sql, dataset_rows)
+                t_duck_ms += max(1, int((time.time() - t_duck_start) * 1000))
+
+                current_sql = corrected_sql
+                query_result_rows = res_rows
+                execution_success = True
+                used_groq = True
+                agentic_log.append(AgenticAttempt(
+                    attemptNumber=attempt,
+                    generatedSql=current_sql,
+                    status="success",
+                    reflectionNote=f"Groq IR → Deterministic SQL: {reflection_note}"
+                ))
+                logger.info(f"[Groq IR] Attempt {attempt} succeeded. SQL: {current_sql[:80]}")
+                break
+            except Exception as sql_err:
+                last_error = str(sql_err)
+                agentic_log.append(AgenticAttempt(
+                    attemptNumber=attempt,
+                    generatedSql=current_sql or "(IR compilation failed)",
+                    status="error",
+                    errorMessage=last_error,
+                    reflectionNote=f"Groq IR attempt {attempt} failed: {last_error}"
+                ))
+        t_llm_ms = max(1, int((time.time() - t_llm_start) * 1000))
+
+    # ── FALLBACK PATH: Deterministic NL2SQL / SemanticValidator (when Groq is unconfigured or unavailable)
+    if not execution_success:
+        t_build_start = time.time()
+        col_type_map = {c.get('name', ''): c.get('type', 'string') for c in columns_profile} if columns_profile else {}
+        nl2sql_res = NL2SQLEngine.process(
+            query=user_query,
+            available_columns=all_columns,
+            column_types=col_type_map,
+            df_data=dataset_rows,
+            table_name="df",
+            dialect="duckdb"
+        )
+        t_build_ms += max(1, int((time.time() - t_build_start) * 1000))
+
+        if nl2sql_res.get('is_valid') and nl2sql_res.get('sql'):
+            try:
+                engine_sql = nl2sql_res['sql']
+                t_duck_start = time.time()
+                res_rows, res_cols = execute_sql_on_data(engine_sql, dataset_rows)
+                t_duck_ms += max(1, int((time.time() - t_duck_start) * 1000))
+
+                if res_rows is not None and len(res_rows) > 0:
+                    current_sql = engine_sql
                     query_result_rows = res_rows
                     execution_success = True
+                    execution_path = "Precision NL2SQL Engine (Fallback)"
                     agentic_log.append(AgenticAttempt(
-                        attemptNumber=attempt,
+                        attemptNumber=len(agentic_log) + 1,
                         generatedSql=current_sql,
                         status="success",
-                        reflectionNote=f"LLM IR Refiner (rich context) → Deterministic SQL: {reflection_note}"
+                        reflectionNote="Deterministic NL2SQL fallback passed dry-run validation."
                     ))
-                    logger.info(f"[LLM IR Refiner] Attempt {attempt} succeeded. SQL: {current_sql[:80]}")
-                    break
-                except Exception as sql_err:
-                    last_error = str(sql_err)
+            except Exception as build_err:
+                logger.info(f"[NL2SQL Engine Fallback] Dry-run SQL execution failed ({build_err}).")
+
+    if not execution_success and current_ir:
+        val_result = SemanticValidator.validate(current_ir, brain_profile)
+        if val_result.is_valid:
+            corrected_ir_t2 = val_result.corrected_ir or current_ir
+            try:
+                corrected_sql_t2, _ = ir_sql_generator.generate(corrected_ir_t2, all_columns)
+                res_rows_t2, res_cols_t2 = execute_sql_on_data(corrected_sql_t2, dataset_rows)
+                if res_rows_t2 is not None and len(res_rows_t2) > 0:
+                    current_sql = corrected_sql_t2
+                    query_result_rows = res_rows_t2
+                    execution_success = True
+                    current_ir = corrected_ir_t2
+                    execution_path = "Semantic Validator Auto-Correction → Deterministic SQL (Fallback)"
                     agentic_log.append(AgenticAttempt(
-                        attemptNumber=attempt,
-                        generatedSql=current_sql or "(IR compilation failed)",
-                        status="error",
-                        errorMessage=last_error,
-                        reflectionNote=f"IR Refiner attempt {attempt} failed: {last_error}"
+                        attemptNumber=len(agentic_log) + 1,
+                        generatedSql=current_sql,
+                        status="success",
+                        reflectionNote=f"SemanticValidator fallback succeeded. Warnings: {'; '.join(val_result.warnings)}"
                     ))
-            t_llm_ms = max(1, int((time.time() - t_llm_start) * 1000))
+            except Exception as t2_err:
+                logger.info(f"[Tier2 Fallback] SemanticValidator correction failed ({t2_err}).")
 
-
-    # Local Rule-Engine Fallback if both Path A and Path B fail
-    if not execution_success or not query_result_rows:
+    # Local Rule-Engine Fallback only when Groq and deterministic IR both failed to execute
+    if not execution_success:
         try:
             fallback_res = generate_local_sql_and_synthesis(user_query, dataset_rows, columns_profile)
             current_sql = fallback_res["sql"]
@@ -478,11 +478,11 @@ STRICT RULES:
     fallback_x = next((c for c in result_columns if isinstance(query_result_rows[0].get(c), str)), result_columns[0] if result_columns else 'category')
     fallback_y = next((c for c in result_columns if isinstance(query_result_rows[0].get(c), (int, float))), result_columns[1] if len(result_columns) > 1 else fallback_x)
 
-    numeric_vals = [float(r.get(fallback_y, 0) or 0) for r in query_result_rows]
+    numeric_vals = [float(r.get(fallback_y, 0) or 0) for r in query_result_rows] if query_result_rows else []
     sum_total = sum(numeric_vals) if numeric_vals else 0
     mean_val = sum_total / len(numeric_vals) if numeric_vals else 0
 
-    sorted_rows = sorted(query_result_rows, key=lambda r: float(r.get(fallback_y, 0) or 0), reverse=True)
+    sorted_rows = sorted(query_result_rows, key=lambda r: float(r.get(fallback_y, 0) or 0), reverse=True) if query_result_rows else []
     peak_row = sorted_rows[0] if sorted_rows else {}
     peak_category = str(peak_row.get(fallback_x, 'Peak Segment'))
     peak_val = float(peak_row.get(fallback_y, 0) or 0)
@@ -504,17 +504,22 @@ STRICT RULES:
         "average": round(mean_val, 2)
     }
 
-    # Format Grounded Narrative Insights
-    explanation_str = (
-        f"The DuckDB query extracted results across '{fallback_x}'. "
-        f"Top performing segment '{peak_category}' generated {peak_val:,.2f} ({peak_share_pct:.1f}% share of total)."
-    )
-
-    business_insights = [
-        f"'{peak_category}' is the strongest-performing segment, contributing {peak_share_pct:.1f}% of total volume ({peak_val:,.2f}).",
-        f"Outperformed second-ranked segment ('{runner_up_row.get(fallback_x, 'N/A')}') by +{diff_pct:.1f}%." if diff_pct > 0 else f"Average metric value across all returned segments is {mean_val:,.2f}.",
-        f"Results verified using DuckDB deterministic execution based on top {len(query_result_rows)} records."
-    ]
+    if query_result_rows:
+        explanation_str = (
+            f"The DuckDB query extracted results across '{fallback_x}'. "
+            f"Top performing segment '{peak_category}' generated {peak_val:,.2f} ({peak_share_pct:.1f}% share of total)."
+        )
+        business_insights = [
+            f"'{peak_category}' is the strongest-performing segment, contributing {peak_share_pct:.1f}% of total volume ({peak_val:,.2f}).",
+            f"Outperformed second-ranked segment ('{runner_up_row.get(fallback_x, 'N/A')}') by +{diff_pct:.1f}%." if diff_pct > 0 else f"Average metric value across all returned segments is {mean_val:,.2f}.",
+            f"Results verified using DuckDB deterministic execution based on top {len(query_result_rows)} records."
+        ]
+    else:
+        explanation_str = "The DuckDB query executed cleanly and returned 0 matching records for the requested filters."
+        business_insights = [
+            "No records matched the applied filter criteria.",
+            f"Executed validated SQL over {len(dataset_rows):,} dataset records via DuckDB."
+        ]
 
     # Run Rule-Based Chart Recommendation Engine (Grounded on ExecutionPlan & Analysis Shape)
     from backend.services.chart_recommender import recommend_chart
@@ -530,15 +535,14 @@ STRICT RULES:
     chart_cfg_data = rec_chart_config
     t_insight_ms = max(1, int((time.time() - t_insight_start) * 1000))
 
-
     # Record Turn into Conversation Memory
     conversation_memory_service.record_turn(
         session_id=session_id,
         user_query=user_query,
         sql=current_sql,
         explanation=explanation_str,
-        dimensions=query_plan.target_dimensions,
-        metrics=query_plan.target_metrics
+        dimensions=current_ir.dimensions if current_ir else query_plan.target_dimensions,
+        metrics=current_ir.metrics if current_ir else query_plan.target_metrics
     )
 
     execution_time_ms = max(1, int((time.time() - start_time) * 1000))
@@ -579,32 +583,19 @@ STRICT RULES:
         "groundedSource": "DuckDB In-Memory Relational Engine"
     }
 
-    # Record turn in conversation memory
-    conversation_memory_service.record_turn(
-        session_id=session_id,
-        user_query=user_query,
-        sql=current_sql,
-        explanation=explanation_str,
-        dimensions=query_plan.target_dimensions,
-        metrics=query_plan.target_metrics
-    )
-
     ir_confidence_pct = int((current_ir.confidence if current_ir else 1.0) * 100)
 
     from backend.services.feedback_service import FeedbackService
     FeedbackService.log_execution(
         query=user_query,
-        capability=query_plan.intent,
+        capability=current_ir.intent if current_ir else query_plan.intent,
         confidence=float(ir_confidence_pct / 100),
-        bypassed_llm=False,
-        execution_plan=query_plan.model_dump(),
+        bypassed_llm=not used_groq,
+        execution_plan=current_ir.model_dump() if current_ir else query_plan.model_dump(),
         sql=current_sql,
         execution_time_ms=execution_time_ms,
         status="success" if execution_success else "error"
     )
-
-    clean_y_label = re.sub(r'^(SUM_|AVG_|MAX_|MIN_|COUNT_)', '', fallback_y).replace('_', ' ')
-    clean_x_label = fallback_x.replace('_', ' ')
 
     return QueryResultResponse(
         query=user_query,
@@ -619,23 +610,21 @@ STRICT RULES:
         confidenceScore=ir_confidence_pct,
         confidenceReasons=[
             f"Execution Path: {execution_path}",
-            f"IR Confidence: {ir_confidence_pct}% (deterministic intent parser)",
+            f"IR Confidence: {ir_confidence_pct}% ({'Groq LLM IR' if used_groq else 'deterministic intent parser'})",
             "Schema grounded against active dataset columns",
-            "SQL generated from structured QueryIR — LLM never writes SQL directly",
+            "SQL generated deterministically from validated QueryIR — LLM never writes raw SQL",
             "Deterministic statistics (Share % & Variance) calculated by DuckDB",
             "Multi-turn conversation context preserved"
         ],
         querySteps=[
-            f"IntentParser classified '{query_plan.intent}' for '{user_query}'",
+            f"{'Groq LLM' if used_groq else 'IntentParser'} mapped '{current_ir.intent if current_ir else query_plan.intent}' for '{user_query}'",
             f"QueryIR: agg={current_ir.aggregation if current_ir else 'N/A'}, metric={current_ir.metric if current_ir else 'N/A'}, dims={current_ir.dimensions if current_ir else []}",
             f"Routed via {execution_path}",
             "SQL generated deterministically from QueryIR by IRSQLGenerator",
             "Executed over Pandas DataFrame via DuckDB engine",
-            f"Calculated deterministic stats for '{peak_category}' ({peak_share_pct:.1f}% share)"
+            f"Calculated deterministic stats for '{peak_category}' ({peak_share_pct:.1f}% share)" if query_result_rows else "Returned 0 matching records"
         ],
         followUpQuestions=[],
-
-
         performanceBreakdown=perf_breakdown,
         chartExplanation=f"A {chart_cfg_data.get('type', 'bar').upper()} chart is selected because you are visualizing numerical metrics ('{fallback_y}') grouped across discrete categories ('{fallback_x}').",
         timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),

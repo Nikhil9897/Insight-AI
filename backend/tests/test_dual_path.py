@@ -5,7 +5,6 @@ from pathlib import Path
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from backend.services.ollama_service import OllamaService
 from backend.services.llm_service import generate_llm_content_with_fallback
 from backend.services.duckdb_service import execute_sql_on_data
 from backend.services.dataset_memory_service import dataset_memory_service

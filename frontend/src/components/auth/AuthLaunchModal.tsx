@@ -21,7 +21,7 @@ export const AuthLaunchModal: React.FC<AuthLaunchModalProps> = ({
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [isExiting, setIsExiting] = useState(false);
-  const { loginWithEmail, registerWithEmail, loginWithGoogle, resetPassword, authError } = useAuth();
+  const { loginWithEmail, registerWithEmail, loginWithGoogle, continueAsGuest, resetPassword, authError } = useAuth();
 
   // Form states
   const [name, setName] = useState('');
@@ -75,10 +75,26 @@ export const AuthLaunchModal: React.FC<AuthLaunchModalProps> = ({
     setLocalError(null);
     setIsSubmitting(true);
     try {
-      await loginWithGoogle();
-      handleSmoothClose();
+      const signedIn = await loginWithGoogle();
+      if (signedIn) {
+        handleSmoothClose();
+      } else {
+        setIsSubmitting(false);
+      }
     } catch (err: any) {
       setLocalError(err.message || 'Google authentication failed.');
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGuest = async () => {
+    if (isSubmitting) return;
+    setLocalError(null);
+    setIsSubmitting(true);
+    try {
+      await continueAsGuest();
+      handleSmoothClose(onContinueAsGuest);
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -479,8 +495,9 @@ export const AuthLaunchModal: React.FC<AuthLaunchModalProps> = ({
                 <div className="pt-2 flex items-center justify-between">
                   <button
                     type="button"
-                    onClick={() => handleSmoothClose(onContinueAsGuest)}
-                    className="text-xs text-slate-500 hover:text-slate-900 font-bold hover:underline transition-all cursor-pointer"
+                    disabled={isSubmitting}
+                    onClick={handleGuest}
+                    className="text-xs text-slate-500 hover:text-slate-900 font-bold hover:underline transition-all cursor-pointer disabled:opacity-50"
                   >
                     Continue as Guest →
                   </button>

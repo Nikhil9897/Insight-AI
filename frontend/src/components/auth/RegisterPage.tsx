@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Mail, Lock, User, ArrowRight, AlertCircle } from 'lucide-react';
+import { Sparkles, Mail, Lock, User, ArrowRight, AlertCircle, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -9,13 +9,15 @@ import { InsightLogo } from '../ui/InsightLogo';
 interface RegisterPageProps {
   onSwitchToLogin: () => void;
   onContinueAsGuest: () => void;
+  onClose?: () => void;
 }
 
 export const RegisterPage: React.FC<RegisterPageProps> = ({
   onSwitchToLogin,
   onContinueAsGuest,
+  onClose,
 }) => {
-  const { registerWithEmail, loginWithGoogle, authError } = useAuth();
+  const { registerWithEmail, loginWithGoogle, continueAsGuest, authError } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,6 +35,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setIsSubmitting(true);
     try {
       await registerWithEmail(email, password, name);
+      onClose?.();
     } catch (err: any) {
       setLocalError(err.message || 'Registration failed.');
     } finally {
@@ -44,7 +47,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setLocalError(null);
     setIsSubmitting(true);
     try {
-      await loginWithGoogle();
+      const signedIn = await loginWithGoogle();
+      if (signedIn) {
+        onClose?.();
+      }
     } catch (err: any) {
       setLocalError(err.message || 'Google sign-up failed.');
     } finally {
@@ -52,8 +58,30 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     }
   };
 
+  const handleGuest = async () => {
+    if (isSubmitting) return;
+    setLocalError(null);
+    setIsSubmitting(true);
+    try {
+      await continueAsGuest();
+      onContinueAsGuest();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 relative">
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close registration"
+          className="absolute top-5 right-6 p-2 rounded-full bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-900 border border-slate-200 shadow-xs transition-all cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      )}
       <div className="max-w-md w-full space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
@@ -166,8 +194,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
 
             <div>
               <button
-                onClick={onContinueAsGuest}
-                className="text-xs text-slate-600 hover:text-slate-900 font-bold bg-slate-100/80 hover:bg-slate-200/80 px-4 py-2 rounded-2xl transition-all cursor-pointer"
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleGuest}
+                className="text-xs text-slate-600 hover:text-slate-900 font-bold bg-slate-100/80 hover:bg-slate-200/80 px-4 py-2 rounded-2xl transition-all cursor-pointer disabled:opacity-50"
               >
                 Continue in Guest / Demo Mode →
               </button>

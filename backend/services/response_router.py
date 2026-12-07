@@ -2,9 +2,8 @@
 response_router.py — Capability-Based Query Response Router
 ===========================================================
 Routes user queries using the output of QueryUnderstandingEngine:
-1. Direct DatasetBrain / DatasetProfiler resolution for SCHEMA, PROFILE, QUALITY, SUMMARY, and HELP capabilities (No SQL needed, <2ms execution).
-2. Grounded QueryPlanner & NL2SQLEngine SQL pipeline for QUERY and VISUALIZATION capabilities.
-3. LLM-powered conceptual Q&A for OUT_OF_SCOPE / general dataset questions.
+1. Groq-powered natural language answers grounded in DatasetBrain / DatasetProfiler facts for SCHEMA, PROFILE, QUALITY, SUMMARY, HELP, and OUT_OF_SCOPE capabilities (with deterministic fallback if offline).
+2. Grounded QueryPlanner & Groq IR / NL2SQLEngine SQL pipeline for QUERY and VISUALIZATION capabilities.
 """
 
 import json
@@ -82,10 +81,30 @@ class ResponseRouter:
         metrics = brain_profile.get("metrics", [])
         dimensions = brain_profile.get("dimensions", [])
 
-        explanation = (
-            f"Hello! I am your AI Data Analytics Assistant for **{dataset_name}** ({domain}). "
-            f"You can ask me questions about metrics ({', '.join(metrics[:3])}), "
-            f"dimensions ({', '.join(dimensions[:3])}), dataset quality, or trends."
+        explanation, insights, follow_ups, exec_path = cls._synthesize_groq_basic_answer(
+            query=query,
+            capability_label="Help",
+            brain_profile=brain_profile,
+            computed_facts={
+                "dataset_name": dataset_name,
+                "domain": domain,
+                "row_count": brain_profile.get("row_count", 0),
+                "col_count": brain_profile.get("col_count", 0),
+                "metrics": metrics[:6],
+                "dimensions": dimensions[:6],
+            },
+            default_explanation=(
+                f"Hello! I am your AI Data Analytics Assistant for **{dataset_name}** ({domain}). "
+                f"You can ask me questions about metrics ({', '.join(metrics[:3])}), "
+                f"dimensions ({', '.join(dimensions[:3])}), dataset quality, or trends."
+            ),
+            default_insights=[
+                f"Dataset '{dataset_name}' loaded successfully with {brain_profile.get('row_count', 0):,} records.",
+                f"Detected Domain: {domain} ({brain_profile.get('domain_confidence', 90)}% confidence).",
+                "Ask an analytical question below or pick a suggested query."
+            ],
+            default_follow_ups=understanding.clarification_suggestions,
+            default_path="DatasetBrain Direct Resolution — Help (No SQL Needed)",
         )
 
         rows = [
@@ -103,14 +122,10 @@ class ResponseRouter:
             "columns": columns,
             "explanation": explanation,
             "chartConfig": {"type": "kpi", "xAxisKey": "Domain", "yAxisKey": "Total_Records", "title": "Dataset Ready"},
-            "businessInsights": [
-                f"Dataset '{dataset_name}' loaded successfully with {brain_profile.get('row_count', 0):,} records.",
-                f"Detected Domain: {domain} ({brain_profile.get('domain_confidence', 90)}% confidence).",
-                "Ask an analytical question below or pick a suggested query."
-            ],
+            "businessInsights": insights,
             "confidenceScore": int(understanding.confidence * 100),
-            "executionPath": "DatasetBrain Direct Resolution — Help (No SQL Needed)",
-            "followUpQuestions": understanding.clarification_suggestions,
+            "executionPath": exec_path,
+            "followUpQuestions": follow_ups,
             "datasetMemory": brain_profile,
         }
 
@@ -133,7 +148,20 @@ class ResponseRouter:
         columns = ["Column_Name", "Business_Role", "Type", "Default_Aggregation", "Filterable", "Distinct_Count"]
         col_count = len(rows)
 
-        explanation = f"Dataset **{brain_profile.get('dataset_name', 'Dataset')}** contains **{col_count} columns** across metrics, dimensions, and time attributes."
+        explanation, insights, follow_ups, exec_path = cls._synthesize_groq_basic_answer(
+            query=query,
+            capability_label="Schema",
+            brain_profile=brain_profile,
+            computed_facts={"schema_rows": rows[:30], "total_columns": col_count},
+            default_explanation=f"Dataset **{brain_profile.get('dataset_name', 'Dataset')}** contains **{col_count} columns** across metrics, dimensions, and time attributes.",
+            default_insights=[
+                f"Total {col_count} columns profiled in active dataset.",
+                f"Numerical Measures: {len(brain_profile.get('metrics', []))}",
+                f"Categorical & Time Dimensions: {len(brain_profile.get('dimensions', [])) + len(brain_profile.get('time_columns', []))}"
+            ],
+            default_follow_ups=understanding.clarification_suggestions,
+            default_path="DatasetBrain Direct Resolution — Schema (No SQL Needed)",
+        )
 
         return {
             "capability": Capability.SCHEMA.value,
@@ -144,15 +172,11 @@ class ResponseRouter:
             "rows": rows,
             "columns": columns,
             "explanation": explanation,
-            "chartConfig": {"type": "table", "title": "Dataset Schema & Field Profiles"},
-            "businessInsights": [
-                f"Total {col_count} columns profiled in active dataset.",
-                f"Numerical Measures: {len(brain_profile.get('metrics', []))}",
-                f"Categorical & Time Dimensions: {len(brain_profile.get('dimensions', [])) + len(brain_profile.get('time_columns', []))}"
-            ],
+            "chartConfig": {"type": "table", "xAxisKey": "Column_Name", "yAxisKey": "Distinct_Count", "title": "Dataset Schema & Field Profiles"},
+            "businessInsights": insights,
             "confidenceScore": int(understanding.confidence * 100),
-            "executionPath": "DatasetBrain Direct Resolution — Schema (No SQL Needed)",
-            "followUpQuestions": understanding.clarification_suggestions,
+            "executionPath": exec_path,
+            "followUpQuestions": follow_ups,
             "datasetMemory": brain_profile,
         }
 
@@ -179,8 +203,29 @@ class ResponseRouter:
 
         columns = ["Column_Name", "Null_Count", "Null_Percentage", "Distinct_Values"]
         dup_count = int(df.duplicated().sum())
+        completeness = round(((row_count * col_count - total_nulls) / (row_count * col_count)) * 100, 1) if (row_count * col_count) > 0 else 100.0
 
-        explanation = f"Data quality check across {row_count:,} rows and {col_count} columns: found {total_nulls} total missing values and {dup_count} duplicate rows."
+        explanation, insights, follow_ups, exec_path = cls._synthesize_groq_basic_answer(
+            query=query,
+            capability_label="Data Quality",
+            brain_profile=brain_profile,
+            computed_facts={
+                "row_count": row_count,
+                "col_count": col_count,
+                "total_nulls": total_nulls,
+                "duplicate_rows": dup_count,
+                "completeness_pct": completeness,
+                "column_nulls": rows[:30],
+            },
+            default_explanation=f"Data quality check across {row_count:,} rows and {col_count} columns: found {total_nulls} total missing values and {dup_count} duplicate rows.",
+            default_insights=[
+                f"Total Records: {row_count:,} | Duplicate Rows: {dup_count}",
+                f"Completeness Score: {completeness}%",
+                f"Columns with 100% complete data: {len([r for r in rows if r['Null_Count'] == 0])} of {col_count}"
+            ],
+            default_follow_ups=understanding.clarification_suggestions,
+            default_path="DatasetProfiler Direct Resolution — Data Quality (No SQL Needed)",
+        )
 
         return {
             "capability": Capability.QUALITY.value,
@@ -192,14 +237,10 @@ class ResponseRouter:
             "columns": columns,
             "explanation": explanation,
             "chartConfig": {"type": "bar", "xAxisKey": "Column_Name", "yAxisKey": "Null_Count", "title": "Missing Value Distribution"},
-            "businessInsights": [
-                f"Total Records: {row_count:,} | Duplicate Rows: {dup_count}",
-                f"Completeness Score: {round(((row_count * col_count - total_nulls) / (row_count * col_count)) * 100, 1)}%",
-                f"Columns with 100% complete data: {len([r for r in rows if r['Null_Count'] == 0])} of {col_count}"
-            ],
+            "businessInsights": insights,
             "confidenceScore": int(understanding.confidence * 100),
-            "executionPath": "DatasetProfiler Direct Resolution — Data Quality (No SQL Needed)",
-            "followUpQuestions": understanding.clarification_suggestions,
+            "executionPath": exec_path,
+            "followUpQuestions": follow_ups,
             "datasetMemory": brain_profile,
         }
 
@@ -213,12 +254,6 @@ class ResponseRouter:
         col_c = brain_profile.get("col_count", 0)
         dataset_name = brain_profile.get("dataset_name", "Dataset")
 
-        explanation = (
-            f"**{dataset_name} Overview**: Classifying as **{domain}** ({domain_conf}% confidence). "
-            f"The dataset contains **{row_c:,} rows** and **{col_c} attributes** covering "
-            f"metrics ({', '.join(brain_profile.get('metrics', [])[:3])}) and dimensions ({', '.join(brain_profile.get('dimensions', [])[:3])})."
-        )
-
         rows = [
             {"Attribute": "Dataset Name", "Details": dataset_name},
             {"Attribute": "Inferred Industry Domain", "Details": f"{domain} ({domain_conf}% confidence)"},
@@ -228,6 +263,25 @@ class ResponseRouter:
             {"Attribute": "Primary Dimensions", "Details": ", ".join(brain_profile.get("dimensions", [])[:4])},
         ]
         columns = ["Attribute", "Details"]
+
+        explanation, insights, follow_ups, exec_path = cls._synthesize_groq_basic_answer(
+            query=query,
+            capability_label="Executive Overview",
+            brain_profile=brain_profile,
+            computed_facts={"summary_rows": rows},
+            default_explanation=(
+                f"**{dataset_name} Overview**: Classifying as **{domain}** ({domain_conf}% confidence). "
+                f"The dataset contains **{row_c:,} rows** and **{col_c} attributes** covering "
+                f"metrics ({', '.join(brain_profile.get('metrics', [])[:3])}) and dimensions ({', '.join(brain_profile.get('dimensions', [])[:3])})."
+            ),
+            default_insights=[
+                f"Domain: {domain}",
+                f"Size: {row_c:,} rows x {col_c} columns",
+                "Ready for natural language analytical queries & automated charting."
+            ],
+            default_follow_ups=understanding.clarification_suggestions,
+            default_path="DatasetBrain Direct Resolution — Executive Overview (No SQL Needed)",
+        )
 
         return {
             "capability": Capability.SUMMARY.value,
@@ -239,16 +293,71 @@ class ResponseRouter:
             "columns": columns,
             "explanation": explanation,
             "chartConfig": {"type": "kpi", "xAxisKey": "Attribute", "yAxisKey": "Details", "title": "Dataset Executive Profile"},
-            "businessInsights": [
-                f"Domain: {domain}",
-                f"Size: {row_c:,} rows x {col_c} columns",
-                "Ready for natural language analytical queries & automated charting."
-            ],
+            "businessInsights": insights,
             "confidenceScore": int(understanding.confidence * 100),
-            "executionPath": "DatasetBrain Direct Resolution — Executive Overview (No SQL Needed)",
-            "followUpQuestions": understanding.clarification_suggestions,
+            "executionPath": exec_path,
+            "followUpQuestions": follow_ups,
             "datasetMemory": brain_profile,
         }
+
+    @classmethod
+    def _synthesize_groq_basic_answer(
+        cls,
+        query: str,
+        capability_label: str,
+        brain_profile: Dict[str, Any],
+        computed_facts: Dict[str, Any],
+        default_explanation: str,
+        default_insights: List[str],
+        default_follow_ups: List[str],
+        default_path: str,
+    ) -> tuple[str, List[str], List[str], str]:
+        """
+        Uses Groq to generate a natural-language answer grounded in computed DatasetBrain /
+        DatasetProfiler facts for basic dataset questions (HELP, SCHEMA, QUALITY, SUMMARY).
+        Falls back to deterministic summary text if Groq is unconfigured or unreachable.
+        """
+        try:
+            from backend.services.llm_service import generate_llm_content_with_fallback, has_configured_llm
+
+            if has_configured_llm():
+                prompt = f"""You are an expert Data Analyst assistant for InsightAI.
+Answer the user's basic dataset question clearly and accurately using ONLY the grounded dataset facts below.
+
+DATASET: {brain_profile.get("dataset_name", "Dataset")}
+DOMAIN: {brain_profile.get("domain", "General Business Analytics")}
+ROWS: {brain_profile.get("row_count", 0)} | COLUMNS: {brain_profile.get("col_count", 0)}
+METRICS: {json.dumps(brain_profile.get("metrics", []))}
+DIMENSIONS: {json.dumps(brain_profile.get("dimensions", []))}
+TIME COLUMNS: {json.dumps(brain_profile.get("time_columns", []))}
+
+COMPUTED FACTS ({capability_label}):
+{json.dumps(computed_facts, default=str)}
+
+USER QUESTION: "{query}"
+
+Return ONLY valid JSON:
+{{
+  "answer": "Concise, accurate answer grounded strictly in the computed facts above (2-4 sentences or bullet points).",
+  "key_points": ["Key takeaway 1", "Key takeaway 2", "Key takeaway 3"],
+  "suggested_follow_ups": ["Follow-up question 1", "Follow-up question 2", "Follow-up question 3"]
+}}"""
+                raw = generate_llm_content_with_fallback(prompt)
+                parsed = json.loads(raw)
+                answer = (parsed.get("answer") or "").strip()
+                key_points = parsed.get("key_points") or default_insights
+                follow_ups = parsed.get("suggested_follow_ups") or default_follow_ups
+                if answer:
+                    return (
+                        answer,
+                        key_points,
+                        follow_ups,
+                        f"Groq LLM + DatasetBrain — {capability_label} (No SQL Needed)",
+                    )
+        except Exception as err:
+            logger.warning(f"[ResponseRouter] Groq basic Q&A failed for {capability_label}, using local facts: {err}")
+
+        return default_explanation, default_insights, default_follow_ups, default_path
 
     @classmethod
     def _handle_out_of_scope(
@@ -288,14 +397,9 @@ class ResponseRouter:
 
         # ── Try LLM-powered conceptual answer ─────────────────────────────────
         try:
-            from backend.services.llm_service import generate_llm_content_with_fallback
-            from backend.config import settings
+            from backend.services.llm_service import generate_llm_content_with_fallback, has_configured_llm
 
-            has_llm = bool(
-                settings.LLM_PROVIDER == "ollama"
-                or settings.GROQ_API_KEY
-                or settings.GEMINI_API_KEY
-            )
+            has_llm = has_configured_llm()
 
             if has_llm:
                 prompt = f"""You are an expert Data Analyst and Chief Data Officer.

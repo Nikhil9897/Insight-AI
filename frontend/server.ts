@@ -1,6 +1,5 @@
 import express from 'express';
 import path from 'path';
-import { GoogleGenAI, Type } from '@google/genai';
 import alasql from 'alasql';
 import dotenv from 'dotenv';
 
@@ -11,29 +10,15 @@ const PORT = 3000;
 
 app.use(express.json({ limit: '50mb' }));
 
-// Groq & Gemini API Initialization
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
-// High-speed Groq LLM API Generator (LLaMA 3.3 70B & Mixtral models)
+// High-speed Groq LLM API Generator
 async function generateGroqContent(prompt: string): Promise<string> {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
     throw new Error('GROQ_API_KEY environment variable is missing.');
   }
 
-  // Active Groq models (llama-3.3-70b-versatile primary, llama-3.1-8b-instant high-capacity fallback)
-  const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  // Active Groq models
+  const models = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
   let lastErr: any = null;
 
   for (const model of models) {
@@ -96,68 +81,22 @@ function executeSqlOnData(sql: string, rows: Record<string, any>[]): any[] {
   return Array.isArray(res) ? res : [res];
 }
 
-// Unified LLM Generator with Fallback (Groq -> Gemini -> Local Rule Engine)
-async function generateLLMContentWithFallback(prompt: string, responseSchema?: any): Promise<string> {
+// Unified LLM Generator (Groq -> Local Rule Engine in callers)
+async function generateLLMContentWithFallback(prompt: string): Promise<string> {
   if (process.env.GROQ_API_KEY) {
     try {
       const text = await generateGroqContent(prompt);
       if (text) return text;
     } catch (err: any) {
-      console.warn('[Groq API] Groq call failed, attempting Gemini/Local fallback:', err.message);
+      console.warn('[Groq API] Groq call failed, falling back to local rule engine:', err.message);
     }
   }
 
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const ai = getGeminiClient();
-      if (ai) {
-        return await generateGeminiContentWithFallback(ai, prompt, responseSchema);
-      }
-    } catch (err: any) {
-      console.warn('[Gemini API] Gemini call failed:', err.message);
-    }
-  }
-
-  throw new Error('No active LLM API keys succeeded.');
-}
-
-async function generateGeminiContentWithFallback(ai: GoogleGenAI, prompt: string, responseSchema?: any): Promise<string> {
-  const models = ['gemini-2.0-flash', 'gemini-2.5-pro', 'gemini-2.0-flash-lite'];
-  let lastErr: any = null;
-
-  for (const model of models) {
-    try {
-      const config: any = {};
-      if (responseSchema) {
-        config.responseMimeType = 'application/json';
-        config.responseSchema = responseSchema;
-      }
-
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config,
-      });
-
-      if (response.text) {
-        return response.text;
-      }
-    } catch (err: any) {
-      lastErr = err;
-      const errMsg = err.message || String(err);
-      if (err.status === 429 || errMsg.includes('quota') || errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
-        console.log(`[Info] Gemini API free tier quota limit reached for ${model}. Activating local intelligence fallback.`);
-        break;
-      }
-      console.warn(`Gemini model ${model} issue:`, errMsg.slice(0, 100));
-    }
-  }
-
-  throw lastErr || new Error('Gemini API unavailable, activating local intelligence engine.');
+  throw new Error('Groq LLM unavailable, activating local intelligence engine.');
 }
 
 /**
- * Local Fallback AI Profile Generator (used when Gemini API quota is exceeded / 429)
+ * Local Fallback AI Profile Generator (used when Groq API is unavailable / 429)
  */
 function generateLocalAiProfile(summary: any, sampleRows: any[]) {
   const columns = summary.columns || [];
@@ -225,7 +164,7 @@ function generateLocalAiProfile(summary: any, sampleRows: any[]) {
 }
 
 /**
- * Local Rule-Based NL2SQL Fallback Query Engine (used when Gemini API quota is exceeded / 429)
+ * Local Rule-Based NL2SQL Fallback Query Engine (used when Groq API is unavailable / 429)
  */
 function generateLocalSqlAndSynthesis(userQuery: string, datasetRows: Record<string, any>[], columnsProfile: any[]) {
   if (!datasetRows || datasetRows.length === 0) {
@@ -679,35 +618,8 @@ Provide a structured AI profile of this dataset in JSON format containing:
 4. "keyMetrics": An array of important numeric or quantitative column names in this dataset.
 5. "executiveSummary": Object with 4 arrays tailored to this specific dataset domain: "keyGrowthDrivers" (array of 2 strings), "operationalRisks" (array of 2 strings), "topPerformingSegments" (array of 2 strings), "strategicRecommendations" (array of 2 strings).`;
 
-    const schema = {
-      type: Type.OBJECT,
-      properties: {
-        overview: { type: Type.STRING },
-        businessDomain: { type: Type.STRING },
-        suggestedQuestions: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        keyMetrics: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        executiveSummary: {
-          type: Type.OBJECT,
-          properties: {
-            keyGrowthDrivers: { type: Type.ARRAY, items: { type: Type.STRING } },
-            operationalRisks: { type: Type.ARRAY, items: { type: Type.STRING } },
-            topPerformingSegments: { type: Type.ARRAY, items: { type: Type.STRING } },
-            strategicRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } },
-          },
-          required: ['keyGrowthDrivers', 'operationalRisks', 'topPerformingSegments', 'strategicRecommendations'],
-        },
-      },
-      required: ['overview', 'businessDomain', 'suggestedQuestions', 'keyMetrics', 'executiveSummary'],
-    };
-
     try {
-      const textResponse = await generateLLMContentWithFallback(prompt, schema);
+      const textResponse = await generateLLMContentWithFallback(prompt);
       const profileData = JSON.parse(textResponse || '{}');
       return res.json(profileData);
     } catch (llmErr: any) {
@@ -736,7 +648,7 @@ app.post('/api/analytics/query', async (req, res) => {
       return res.status(400).json({ error: 'Valid user query and non-empty dataset rows are required.' });
     }
 
-    const hasLlmKey = !!(process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY);
+    const hasLlmKey = !!process.env.GROQ_API_KEY;
 
     // Prepare column info for prompt
     const columns = columnsProfile || Object.keys(datasetRows[0]).map((key) => ({ name: key, type: typeof datasetRows[0][key] }));
@@ -793,23 +705,8 @@ Analyze the error carefully (e.g. invalid column name, wrong syntax, function mi
 Rewrite the SQL query so that it executes flawlessly on table '?'. Return ONLY JSON matching schema {"sql": "...", "reflectionNote": "..."}.`;
         }
 
-        const sqlSchema = {
-          type: Type.OBJECT,
-          properties: {
-            sql: {
-              type: Type.STRING,
-              description: "Standard SQL query using table '?'",
-            },
-            reflectionNote: {
-              type: Type.STRING,
-              description: "Short reason for SQL construction or fix strategy",
-            },
-          },
-          required: ['sql', 'reflectionNote'],
-        };
-
         try {
-          const sqlGenText = await generateLLMContentWithFallback(prompt, sqlSchema);
+          const sqlGenText = await generateLLMContentWithFallback(prompt);
           const parsedGen = JSON.parse(sqlGenText || '{}');
           currentSql = parsedGen.sql ? parsedGen.sql.trim() : '';
           const reflectionNote = parsedGen.reflectionNote || 'Generated initial SQL candidate';
@@ -838,7 +735,7 @@ Rewrite the SQL query so that it executes flawlessly on table '?'. Return ONLY J
               reflectionNote: `Execution Failed: ${lastError}`,
             });
           }
-        } catch (geminiErr: any) {
+        } catch (llmErr: any) {
           console.log('[Info] Activating local rule-based NL2SQL engine fallback.');
           usedLocalFallback = true;
           break; // Fall through to local rule-based NL2SQL engine
@@ -848,7 +745,7 @@ Rewrite the SQL query so that it executes flawlessly on table '?'. Return ONLY J
       usedLocalFallback = true;
     }
 
-    // If Gemini failed or hit 429 quota limits or execution failed, run local rule-based engine
+    // If Groq failed or hit 429 quota limits or execution failed, run local rule-based engine
     if (!executionSuccess || !queryResultRows || usedLocalFallback) {
       console.log('Using Local Rule-Based NL2SQL Engine fallback for query:', userQuery);
       try {
@@ -989,33 +886,10 @@ Using ONLY these pre-computed factual statistics, provide a JSON response matchi
    - If currency was specified/detected, format money figures with symbol '${currencySymbol}'. If NO currency was specified/detected, format as plain numbers (e.g. '26.3K' or '250,323.35').
    - Provide strategic recommendations grounded strictly in these pre-computed factual figures.`;
 
-    const synthesisSchema = {
-      type: Type.OBJECT,
-      properties: {
-        explanation: { type: Type.STRING },
-        chartConfig: {
-          type: Type.OBJECT,
-          properties: {
-            type: { type: Type.STRING },
-            xAxisKey: { type: Type.STRING },
-            yAxisKey: { type: Type.STRING },
-            title: { type: Type.STRING },
-            description: { type: Type.STRING },
-          },
-          required: ['type', 'xAxisKey', 'yAxisKey', 'title'],
-        },
-        businessInsights: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-      },
-      required: ['explanation', 'chartConfig', 'businessInsights'],
-    };
-
     let synthesisData: any = {};
     if (hasLlmKey) {
       try {
-        const synthesisText = await generateLLMContentWithFallback(synthesisPrompt, synthesisSchema);
+        const synthesisText = await generateLLMContentWithFallback(synthesisPrompt);
         synthesisData = JSON.parse(synthesisText || '{}');
       } catch (llmErr: any) {
         console.warn('LLM synthesis failed, generating local fallback insights:', llmErr.message);
@@ -1024,7 +898,7 @@ Using ONLY these pre-computed factual statistics, provide a JSON response matchi
 
     const executionTimeMs = Date.now() - startTime;
 
-    // Fallback values for chart & insights if Gemini synthesis fails
+    // Fallback values for chart & insights if LLM synthesis fails
     const fallbackXKey = resultColumns.find((c) => typeof queryResultRows![0]?.[c] === 'string') || resultColumns[0] || 'category';
     const fallbackYKey = resultColumns.find((c) => typeof queryResultRows![0]?.[c] === 'number') || resultColumns[1] || resultColumns[0] || 'value';
 

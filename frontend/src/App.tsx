@@ -26,7 +26,7 @@ import { Dataset, QueryResult, ChatResult, QueryHistoryItem, PinnedDashboardItem
 import { LayoutDashboard, Sparkles, Database, History, Plus, FileText, BarChart2, Layers, Network, Upload, Home, Trash2, FolderGit2, Save, CheckCircle2, RefreshCw, Search, PanelLeftClose, PanelLeftOpen, AlertCircle } from 'lucide-react';
 
 function WorkspaceInner() {
-  const { user, userProfile, isGuestMode, activeProject, activeProjectId, getIdToken, isLoading } = useAuth();
+  const { user, userProfile, isGuestMode, activeProject, activeProjectId, getIdToken, continueAsGuest, isLoading } = useAuth();
   const [showLanding, setShowLanding] = useState<boolean>(true);
   // Authenticated users start with an empty workspace; guests get sample datasets
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -525,8 +525,8 @@ function WorkspaceInner() {
 
       setHistory((prev) => [historyItem, ...prev]);
 
-      // Persist query to backend (fire-and-forget)
-      if (activeProjectId) {
+      // Persist query to backend for authenticated users only
+      if (user && !isGuestMode && activeProjectId) {
         getIdToken().then((token) => {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
           if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -603,8 +603,16 @@ function WorkspaceInner() {
     return (
       <>
         <LandingPage
-          onLaunchApp={() => setAuthModalMode('register')}
-          onTryDemo={() => {
+          onLaunchApp={() => {
+            if (user && !isGuestMode) {
+              setAuthModalMode(null);
+              setShowLanding(false);
+            } else {
+              setAuthModalMode('register');
+            }
+          }}
+          onTryDemo={async () => {
+            await continueAsGuest();
             setAuthModalMode(null);
             setShowLanding(false);
             setActiveTab('query');
@@ -778,14 +786,18 @@ function WorkspaceInner() {
         <div className="p-3 border-t border-[#e5e5e5] bg-slate-50/50">
           <div className={`flex items-center gap-3 px-2 py-2 ${isSidebarCollapsed ? 'justify-center px-0' : ''}`}>
             <div className="relative shrink-0">
-              {/* Prefer Firebase photoURL first, then backend avatarUrl, then DiceBear initials */}
+              {/* Strict separation: Guest mode never displays cached Google avatar */}
               <img
                 src={
-                  user?.photoURL ||
-                  (userProfile?.avatarUrl && !userProfile.avatarUrl.includes('GuestAnalyst') ? userProfile.avatarUrl : null) ||
-                  `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(
-                    user?.displayName || user?.email?.split('@')[0] || 'User'
-                  )}`
+                  isGuestMode
+                    ? 'https://api.dicebear.com/7.x/initials/svg?seed=DemoGuest'
+                    : (
+                      user?.photoURL ||
+                      (userProfile?.avatarUrl && !userProfile.avatarUrl.includes('GuestAnalyst') ? userProfile.avatarUrl : null) ||
+                      `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(
+                        user?.displayName || user?.email?.split('@')[0] || 'User'
+                      )}`
+                    )
                 }
                 alt="Avatar"
                 className="w-8 h-8 rounded-full border border-[#e5e5e5] object-cover shadow-sm"
@@ -796,6 +808,7 @@ function WorkspaceInner() {
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-slate-900 truncate leading-tight">
                   {(() => {
+                    if (isGuestMode) return 'Demo / Guest User';
                     // Always prefer the real Firebase user identity over backend profile
                     const firebaseName = user?.displayName;
                     const firebaseEmail = user?.email;
@@ -807,7 +820,7 @@ function WorkspaceInner() {
                     if (firebaseEmail) return firebaseEmail.split('@')[0];
                     if (backendName && !isGuestName(backendName)) return backendName;
                     if (userProfile?.email && userProfile.email !== 'guest@insightai.demo') return userProfile.email.split('@')[0];
-                    return isGuestMode ? 'Demo / Guest User' : 'Authenticated User';
+                    return 'Authenticated User';
                   })()}
                 </p>
                 <p className="text-[10px] text-slate-500 font-medium truncate leading-tight mt-0.5">
@@ -1042,6 +1055,7 @@ function WorkspaceInner() {
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <LoginPage
             onSwitchToRegister={() => setAuthModalMode('register')}
+            onClose={() => setAuthModalMode(null)}
             onContinueAsGuest={() => {
               setAuthModalMode(null);
               setShowLanding(false);
@@ -1054,6 +1068,7 @@ function WorkspaceInner() {
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <RegisterPage
             onSwitchToLogin={() => setAuthModalMode('login')}
+            onClose={() => setAuthModalMode(null)}
             onContinueAsGuest={() => {
               setAuthModalMode(null);
               setShowLanding(false);

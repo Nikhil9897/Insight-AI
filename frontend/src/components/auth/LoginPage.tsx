@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Sparkles, Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -9,13 +9,15 @@ import { InsightLogo } from '../ui/InsightLogo';
 interface LoginPageProps {
   onSwitchToRegister: () => void;
   onContinueAsGuest: () => void;
+  onClose?: () => void;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({
   onSwitchToRegister,
   onContinueAsGuest,
+  onClose,
 }) => {
-  const { loginWithEmail, loginWithGoogle, resetPassword, authError } = useAuth();
+  const { loginWithEmail, loginWithGoogle, continueAsGuest, resetPassword, authError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -29,6 +31,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setIsSubmitting(true);
     try {
       await loginWithEmail(email, password);
+      onClose?.();
     } catch (err: any) {
       setLocalError(err.message || 'Login failed.');
     } finally {
@@ -40,9 +43,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setLocalError(null);
     setIsSubmitting(true);
     try {
-      await loginWithGoogle();
+      const signedIn = await loginWithGoogle();
+      if (signedIn) {
+        onClose?.();
+      }
     } catch (err: any) {
       setLocalError(err.message || 'Google sign-in failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGuest = async () => {
+    if (isSubmitting) return;
+    setLocalError(null);
+    setIsSubmitting(true);
+    try {
+      await continueAsGuest();
+      onContinueAsGuest();
     } finally {
       setIsSubmitting(false);
     }
@@ -62,7 +80,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 relative">
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close sign in"
+          className="absolute top-5 right-6 p-2 rounded-full bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-900 border border-slate-200 shadow-xs transition-all cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      )}
       <div className="max-w-md w-full space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
@@ -183,8 +211,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             {/* Guest Mode Demo Option */}
             <div>
               <button
-                onClick={onContinueAsGuest}
-                className="text-xs text-slate-600 hover:text-slate-900 font-bold bg-slate-100/80 hover:bg-slate-200/80 px-4 py-2 rounded-2xl transition-all cursor-pointer"
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleGuest}
+                className="text-xs text-slate-600 hover:text-slate-900 font-bold bg-slate-100/80 hover:bg-slate-200/80 px-4 py-2 rounded-2xl transition-all cursor-pointer disabled:opacity-50"
               >
                 Continue in Guest / Demo Mode →
               </button>

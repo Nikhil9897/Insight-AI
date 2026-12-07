@@ -4,7 +4,7 @@ import datetime
 import logging
 from fastapi import APIRouter, HTTPException, status
 from backend.models.chat_schemas import ChatRequest, ChatResponse
-from backend.services.llm_service import generate_llm_content_with_fallback
+from backend.services.llm_service import generate_llm_content_with_fallback, has_configured_llm
 from backend.services.conversation_memory_service import conversation_memory_service
 from backend.config import settings
 
@@ -71,8 +71,17 @@ async def answer_conversational_query(req: ChatRequest):
     start_time = time.time()
 
     summary = req.datasetSummary
-    col_names = [c["name"] for c in summary.get("columns", [])]
-    col_types = {c["name"]: c.get("type", "string") for c in summary.get("columns", [])}
+    cols_summary = summary.get("columns", [])
+    col_names = [c["name"] for c in cols_summary]
+    col_types = {c["name"]: c.get("type", "string") for c in cols_summary}
+    col_stats_compact = [
+        {
+            k: c.get(k)
+            for k in ("name", "type", "nullCount", "distinctCount", "min", "max", "mean", "median", "topValue", "sampleValues")
+            if c.get(k) is not None
+        }
+        for c in cols_summary
+    ]
     num_cols = [n for n, t in col_types.items() if t in ("number", "float", "int", "integer")]
     cat_cols = [n for n, t in col_types.items() if t == "string"]
 
@@ -83,21 +92,19 @@ async def answer_conversational_query(req: ChatRequest):
         req.sessionId or "default", req.userQuery
     )
 
-    has_llm = bool(
-        settings.LLM_PROVIDER == "ollama" or settings.GROQ_API_KEY or settings.GEMINI_API_KEY
-    )
+    has_llm = has_configured_llm()
 
     answer = ""
     follow_ups: list[str] = []
 
     if has_llm:
         prompt = f"""You are an expert Data Analyst assistant helping a user understand their dataset.
-Answer the user's question ONLY in plain English. Do NOT write SQL. Be concise, precise, and insightful.
+Answer the user's question ONLY in plain English. Do NOT write SQL. Be concise, precise, and ground numbers strictly in the metadata below.
 
 Dataset: "{req.datasetName}"
 Total Rows: {summary.get("rowCount", "?")}
 Total Columns: {summary.get("columnCount", "?")}
-Column Names & Types: {json.dumps(col_types)}
+Column Profiles & Stats: {json.dumps(col_stats_compact)}
 Numerical Columns (metrics): {num_cols}
 Categorical Columns (dimensions): {cat_cols}
 Missing Cells: {summary.get("missingCellsCount", 0)}

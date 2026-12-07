@@ -22,14 +22,18 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [isSavingBeforeLogout, setIsSavingBeforeLogout] = useState(false);
 
-  // Prefer Firebase user's real data first — backend profile may contain stale/guest data
-  const rawName = user?.displayName || userProfile?.displayName;
-  const email = user?.email || userProfile?.email || (isGuestMode ? 'guest@insightai.demo' : '');
-  const isGuestProfile = rawName === 'Guest Analyst (Demo)' || email === 'guest@insightai.demo';
-  const displayName = (rawName && !isGuestProfile && rawName !== 'Authenticated User' && rawName !== 'User Account')
-    ? rawName
-    : (email && !isGuestProfile ? email.split('@')[0] : (isGuestMode ? 'Demo / Guest User' : 'Authenticated User'));
-  const avatarUrl = user?.photoURL || userProfile?.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(displayName)}`;
+  // In Guest mode, strictly display Demo / Guest identity and never leak cached Firebase identity
+  const rawName = isGuestMode ? 'Demo / Guest User' : (user?.displayName || userProfile?.displayName);
+  const email = isGuestMode ? 'guest@insightai.demo' : (user?.email || userProfile?.email || '');
+  const isGuestProfile = isGuestMode || rawName === 'Guest Analyst (Demo)' || email === 'guest@insightai.demo';
+  const displayName = isGuestProfile
+    ? 'Demo / Guest User'
+    : (rawName && rawName !== 'Authenticated User' && rawName !== 'User Account'
+      ? rawName
+      : (email ? email.split('@')[0] : 'Authenticated User'));
+  const avatarUrl = isGuestProfile
+    ? 'https://api.dicebear.com/7.x/initials/svg?seed=DemoGuest'
+    : (user?.photoURL || userProfile?.avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(displayName)}`);
 
   return (
     <>
@@ -60,14 +64,14 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
             </div>
 
             <div className="py-1">
-              {activeProject && (
+              {!isGuestMode && activeProject && (
                 <div className="px-4 py-2 text-[11px] text-slate-500 flex items-center justify-between">
                   <span className="font-semibold">Active Project:</span>
                   <span className="font-bold text-slate-900 truncate max-w-[110px]">{activeProject.name}</span>
                 </div>
               )}
 
-              {onOpenProjectSwitcher && (
+              {!isGuestMode && onOpenProjectSwitcher && (
                 <button
                   onClick={() => {
                     setDropdownOpen(false);

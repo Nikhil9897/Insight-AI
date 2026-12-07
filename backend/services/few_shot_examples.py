@@ -2,7 +2,7 @@
 few_shot_examples.py — Domain-Adaptive Few-Shot Examples for LLM IR Refiner
 ============================================================================
 Returns a compact, structured block of few-shot examples to inject into the
-LLM IR Refiner prompt so Groq/Gemini learns exactly what format InsightAI
+LLM IR Refiner prompt so Groq learns exactly what format InsightAI
 expects — without needing hundreds of examples.
 
 The examples cover the 8 most common analytical patterns:

@@ -29,5 +29,6 @@ if (isFirebaseConfigured) {
 }
 
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 export const emailProvider = new EmailAuthProvider();
 export { auth };

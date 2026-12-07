@@ -128,7 +128,7 @@ class UserPreference(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id"), nullable=False, unique=True, index=True)
     theme = Column(String(50), default="light")
-    preferred_llm = Column(String(50), default="ollama")
+    preferred_llm = Column(String(50), default="groq")
     default_chart = Column(String(50), default="bar")
     sidebar_state = Column(String(50), default="expanded")
 
