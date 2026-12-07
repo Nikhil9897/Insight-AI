@@ -1,5 +1,4 @@
 import React from 'react';
-import { Card } from './Card';
 import { Badge } from './Badge';
 
 export interface InsightCardProps {
@@ -21,65 +20,74 @@ export const InsightCard: React.FC<InsightCardProps> = ({
   title,
   subtitle,
   badgeText,
-  accent,
   category,
   metricValue,
   contributionPct,
   runnerUpDiff,
   icon,
-  duckdbVerified = true,
+  duckdbVerified = false,
   className = '',
   children,
 }) => {
   return (
-    <Card hoverable className={`relative bg-gradient-to-br from-white via-white to-slate-50/50 ${className}`}>
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
-        <div className="flex items-center space-x-2">
-          {icon && <div className="text-amber-500">{icon}</div>}
-          <div>
-            <span className="text-xs font-bold text-slate-800 tracking-tight block">{title}</span>
-            {subtitle && <span className="text-[10px] text-slate-400 font-medium block">{subtitle}</span>}
-          </div>
+    <div
+      className={`rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-slate-300/80 transition-colors p-4 flex flex-col justify-between ${className}`}
+    >
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {icon && <div className="shrink-0 opacity-80">{icon}</div>}
+          <span className="text-xs font-medium text-slate-500 truncate">{title}</span>
         </div>
 
         {badgeText ? (
-          <Badge variant="emerald" size="sm">
+          <Badge variant="slate" size="sm">
             {badgeText}
           </Badge>
         ) : duckdbVerified ? (
           <Badge variant="emerald" size="sm">
-            Verified by DuckDB
+            Verified
           </Badge>
         ) : null}
       </div>
 
       {children ? (
-        children
+        <div className="space-y-1">
+          {children}
+          {subtitle && (
+            <span className="text-[11px] text-slate-400 block truncate">{subtitle}</span>
+          )}
+        </div>
       ) : (
         <div className="space-y-1">
           {category && (
-            <div className="text-sm font-extrabold text-blue-600 truncate">{category}</div>
+            <div className="text-sm font-semibold text-slate-800 truncate">{category}</div>
           )}
 
           {metricValue !== undefined && (
-            <div className="text-2xl font-black text-slate-900">{metricValue}</div>
+            <div className="text-xl font-semibold text-slate-950 tabular-nums">{metricValue}</div>
           )}
 
-          <div className="flex items-center space-x-3 text-xs pt-2">
-            {contributionPct !== undefined && (
-              <span className="font-semibold text-slate-600">
-                <strong className="text-slate-900 font-bold">{contributionPct}%</strong> contribution
-              </span>
-            )}
+          {subtitle && (
+            <span className="text-[11px] text-slate-400 block truncate">{subtitle}</span>
+          )}
 
-            {runnerUpDiff !== undefined && (
-              <span className="font-bold text-emerald-600 flex items-center gap-0.5">
-                ↑ {typeof runnerUpDiff === 'number' ? `+${runnerUpDiff}%` : runnerUpDiff} vs 2nd place
-              </span>
-            )}
-          </div>
+          {(contributionPct !== undefined || runnerUpDiff !== undefined) && (
+            <div className="flex items-center gap-3 text-xs pt-1">
+              {contributionPct !== undefined && (
+                <span className="text-slate-500">
+                  <strong className="text-slate-800 font-semibold">{contributionPct}%</strong> share
+                </span>
+              )}
+
+              {runnerUpDiff !== undefined && (
+                <span className="font-medium text-emerald-600">
+                  +{typeof runnerUpDiff === 'number' ? `${runnerUpDiff}%` : runnerUpDiff} lead
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
-    </Card>
+    </div>
   );
 };

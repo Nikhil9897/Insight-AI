@@ -2,38 +2,27 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Code2,
-  Terminal,
   Copy,
   Check,
   CheckCircle2,
-  Sparkles,
   Zap,
-  MessageSquarePlus,
-  ArrowRight,
-  ShieldCheck,
-  Clock,
   ChevronDown,
   ChevronUp,
-  Cpu,
-  Layers,
+  Brain,
 } from 'lucide-react';
 import { QueryResult } from '../types';
-import { Card } from './ui/Card';
-import { Badge } from './ui/Badge';
-import { Button } from './ui/Button';
+import { QueryIRPanel } from './QueryIRPanel';
 
 interface QueryResultTabsProps {
   activeQueryResult: QueryResult;
-  onExecuteQuery: (query: string) => void;
-  isExecuting: boolean;
+  onExecuteQuery?: (query: string) => void;
+  isExecuting?: boolean;
 }
 
 export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
   activeQueryResult,
-  onExecuteQuery,
-  isExecuting,
 }) => {
-  const [activeTab, setActiveTab] = useState<'sql' | 'performance' | 'followup'>('sql');
+  const [activeTab, setActiveTab] = useState<'sql' | 'ir' | 'performance'>('sql');
   const [copiedSql, setCopiedSql] = useState(false);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
 
@@ -49,34 +38,54 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
   const sqlMs = activeQueryResult.performanceBreakdown?.sqlMs || Math.round(totalMs * 0.3);
   const vizMs = activeQueryResult.performanceBreakdown?.vizMs || Math.round(totalMs * 0.3);
 
-  // Horizontal Pipeline Stages
   const pipelineStages = [
-    { label: 'Intent Parser', status: 'pass' },
-    { label: 'Fuzzy Grounding', status: 'pass' },
-    { label: 'Query Validation', status: 'pass' },
-    { label: 'Dialect SQL', status: 'pass' },
-    { label: 'Dry-Run Verification', status: 'pass' },
-    { label: 'SmartChart Engine', status: 'pass' },
+    'Groq QueryIR',
+    'Semantic Validation',
+    'Dialect SQL',
+    'Dry-Run Check',
+    'DuckDB Execution',
+  ];
+
+  const tabs = [
+    { id: 'sql', label: 'SQL & Pipeline', icon: Code2 },
+    ...(activeQueryResult.queryIR ? [{ id: 'ir', label: 'Query Plan (IR)', icon: Brain }] : []),
+    { id: 'performance', label: 'Timings', icon: Zap },
   ];
 
   return (
-    <div className="bg-white border border-[#e5e5e5] rounded-xl shadow-soft-xs overflow-hidden">
+    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-soft-xs overflow-hidden">
 
-      {/* 🛠️ Collapsible Developer & Telemetry Drawer Toggle */}
-      <div className="px-5 py-2.5 bg-[#fcfcfc] flex items-center justify-between">
-        <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
-          <ShieldCheck className="h-4 w-4 text-emerald-600" />
-          <span>Verified Query Engine (<strong className="text-emerald-700">{confidenceScore}% match</strong>)</span>
+      {/* Compact Execution Status & Inspector Strip */}
+      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span>{confidenceScore}% Confidence</span>
+          </span>
           <span className="text-slate-300">·</span>
-          <span className="font-mono text-slate-500">{(totalMs / 1000).toFixed(2)}s</span>
+          <span className="font-mono text-slate-500 tabular-nums">
+            {(totalMs / 1000).toFixed(2)}s
+          </span>
+          <span className="text-slate-300">·</span>
+          <span className="text-slate-500 tabular-nums">
+            {activeQueryResult.rows?.length || 0} rows
+          </span>
+          {activeQueryResult.queryIR?.intent && (
+            <>
+              <span className="text-slate-300 hidden sm:inline">·</span>
+              <span className="hidden sm:inline-block text-[11px] font-medium text-slate-500 bg-slate-100/80 px-2 py-0.5 rounded-md capitalize">
+                {activeQueryResult.queryIR.intent}
+              </span>
+            </>
+          )}
         </div>
 
         <button
           onClick={() => setIsTelemetryOpen(!isTelemetryOpen)}
-          className="flex items-center gap-1 text-xs font-bold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1 transition-all cursor-pointer shadow-2xs"
+          className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-lg px-2.5 py-1 transition-colors cursor-pointer"
         >
-          <Code2 className="h-3.5 w-3.5 text-blue-600" />
-          <span>Developer Tools</span>
+          <Code2 className="h-3.5 w-3.5 text-slate-500" />
+          <span>{isTelemetryOpen ? 'Hide SQL & IR' : 'Inspect SQL & IR'}</span>
           {isTelemetryOpen ? <ChevronUp className="h-3.5 w-3.5 text-slate-400" /> : <ChevronDown className="h-3.5 w-3.5 text-slate-400" />}
         </button>
       </div>
@@ -89,49 +98,39 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="border-t border-[#f0f0ef]"
+            className="border-t border-slate-100"
           >
             {/* Tabs Header */}
-            <div className="flex items-center border-b border-[#f0f0ef] px-5 bg-slate-50/50">
-              <div className="flex items-center gap-0">
-                {[
-                  { id: 'sql', label: 'Generated SQL & Pipeline', icon: Code2 },
-                  { id: 'performance', label: `Performance Breakdown`, icon: Zap },
-                ].map((tab) => {
-                  const Icon = tab.icon;
-                  const isActive = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id as any)}
-                      className={`relative flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold transition-colors cursor-pointer border-b-2 ${
-                        isActive
-                          ? 'text-blue-600 border-blue-600 bg-white'
-                          : 'text-slate-500 border-transparent hover:text-slate-800'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex items-center border-b border-slate-100 px-4 bg-slate-50/40">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id as any)}
+                    className={`relative flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium transition-colors cursor-pointer border-b-2 ${
+                      isActive
+                        ? 'text-slate-900 border-slate-900 bg-white'
+                        : 'text-slate-500 border-transparent hover:text-slate-800'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Tab 1: SQL & Pipeline */}
             {activeTab === 'sql' && (
-              <div className="p-5 space-y-3 bg-white">
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Execution Pipeline Stages:</span>
-                  <span className="font-mono text-[11px] text-emerald-600 font-bold">✓ Dry-Run Verified</span>
-                </div>
-
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-600 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="p-4 space-y-3 bg-white">
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {pipelineStages.map((stage, idx) => (
-                    <React.Fragment key={idx}>
-                      <span className="flex items-center gap-1 shrink-0 bg-slate-100 px-2 py-0.5 rounded font-semibold text-slate-700">
+                    <React.Fragment key={stage}>
+                      <span className="flex items-center gap-1 shrink-0 bg-slate-50 border border-slate-200/70 px-2 py-0.5 rounded-md font-medium text-slate-600">
                         <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                        {stage.label}
+                        {stage}
                       </span>
                       {idx < pipelineStages.length - 1 && (
                         <span className="text-slate-300 shrink-0">→</span>
@@ -141,7 +140,7 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
                 </div>
 
                 {/* SQL Code Block */}
-                <div className="relative bg-slate-950 rounded-lg p-4 border border-slate-800 font-mono text-xs text-blue-300 shadow-inner">
+                <div className="relative bg-slate-950 rounded-xl p-4 border border-slate-800 font-mono text-xs text-slate-200">
                   <button
                     onClick={() => handleCopySql(activeQueryResult.sql)}
                     className="absolute top-2.5 right-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 p-1.5 rounded-md border border-slate-700 transition-colors cursor-pointer"
@@ -149,30 +148,35 @@ export const QueryResultTabs: React.FC<QueryResultTabsProps> = ({
                   >
                     {copiedSql ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                   </button>
-                  <pre className="whitespace-pre-wrap leading-relaxed pr-8">{activeQueryResult.sql}</pre>
+                  <pre className="whitespace-pre-wrap leading-relaxed pr-8 text-blue-300">{activeQueryResult.sql}</pre>
                 </div>
               </div>
             )}
 
-            {/* Tab 2: Performance Metrics */}
+            {/* Tab 2: Query Plan (IR) */}
+            {activeTab === 'ir' && activeQueryResult.queryIR && (
+              <QueryIRPanel ir={activeQueryResult.queryIR} embedded />
+            )}
+
+            {/* Tab 3: Performance Metrics */}
             {activeTab === 'performance' && (
-              <div className="p-5 space-y-3 bg-white">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-100 text-center">
-                    <div className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Total Time</div>
-                    <div className="text-sm font-black font-mono text-blue-900 mt-0.5">{totalMs}ms</div>
+              <div className="p-4 bg-white">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Total Latency</div>
+                    <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{totalMs}ms</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Intent Parsing</div>
-                    <div className="text-sm font-bold font-mono text-slate-800 mt-0.5">{llmMs}ms</div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Groq IR Parsing</div>
+                    <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{llmMs}ms</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">SQL Engine</div>
-                    <div className="text-sm font-bold font-mono text-slate-800 mt-0.5">{sqlMs}ms</div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">DuckDB Execution</div>
+                    <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{sqlMs}ms</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Visualization</div>
-                    <div className="text-sm font-bold font-mono text-slate-800 mt-0.5">{vizMs}ms</div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Chart & Stats</div>
+                    <div className="text-base font-semibold font-mono text-slate-900 tabular-nums mt-0.5">{vizMs}ms</div>
                   </div>
                 </div>
               </div>

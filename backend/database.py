@@ -77,47 +77,73 @@ def run_auto_migrations(target_engine):
         ("saved_dashboards", "filters_json", "JSONB" if not is_sqlite else "TEXT"),
     ]
 
-    with target_engine.begin() as conn:
-        for table, col, col_type in columns_to_add:
-            try:
-                if is_sqlite:
+    if is_sqlite:
+        with target_engine.begin() as conn:
+            for table, col, col_type in columns_to_add:
+                try:
                     res = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
                     existing_cols = [r[1] for r in res]
                     if col not in existing_cols:
                         conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
                         logger.info(f"SQLite Migration: Added column '{col}' to table '{table}'.")
-                else:
-                    # PostgreSQL ALTER TABLE ADD COLUMN IF NOT EXISTS
-                    # Fallback JSONB -> JSON if database doesn't support JSONB
-                    try:
-                        sql = f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {col_type};"
-                        conn.execute(text(sql))
-                    except Exception:
-                        if "JSONB" in col_type:
-                            sql = f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} JSON;"
-                            conn.execute(text(sql))
-                    logger.info(f"PostgreSQL Migration: Ensured column '{col}' on table '{table}'.")
-            except Exception as err:
-                logger.debug(f"Auto-migration note for {table}.{col}: {err}")
+                except Exception as err:
+                    logger.debug(f"Auto-migration note for {table}.{col}: {err}")
+        return
 
-        # Security: Automatically enable Row Level Security (RLS) on PostgreSQL / Supabase tables
-        if not is_sqlite:
-            managed_tables = [
-                "users",
-                "projects",
-                "data_sources",
-                "imported_datasets",
-                "query_history",
-                "saved_dashboards",
-                "user_preferences",
-            ]
-            for tbl in managed_tables:
+    # PostgreSQL: inspect existing columns & RLS flags read-only first to avoid taking
+    # unnecessary AccessExclusiveLocks across multiple tables on every startup.
+    existing_map = {}
+    rls_map = {}
+    with target_engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public'"
+            )
+        ).fetchall()
+        for tbl_name, col_name in rows:
+            existing_map.setdefault(tbl_name, set()).add(col_name)
+
+        rls_rows = conn.execute(
+            text(
+                "SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public'"
+            )
+        ).fetchall()
+        for tbl_name, has_rls in rls_rows:
+            rls_map[tbl_name] = bool(has_rls)
+
+    for table, col, col_type in columns_to_add:
+        if table not in existing_map or col in existing_map[table]:
+            continue
+        try:
+            with target_engine.begin() as conn:
                 try:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {col_type};"))
+                except Exception:
+                    if "JSONB" in col_type:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} JSON;"))
+                logger.info(f"PostgreSQL Migration: Added column '{col}' to table '{table}'.")
+        except Exception as err:
+            logger.debug(f"Auto-migration note for {table}.{col}: {err}")
+
+    managed_tables = [
+        "users",
+        "projects",
+        "data_sources",
+        "imported_datasets",
+        "query_history",
+        "saved_dashboards",
+        "user_preferences",
+    ]
+    for tbl in managed_tables:
+        if tbl in rls_map and not rls_map[tbl]:
+            try:
+                with target_engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE IF EXISTS public.{tbl} ENABLE ROW LEVEL SECURITY;"))
                     conn.execute(text(f"REVOKE ALL ON TABLE public.{tbl} FROM anon;"))
-                    logger.info(f"Supabase Security: Enabled RLS and restricted anonymous access on table 'public.{tbl}'.")
-                except Exception as rls_err:
-                    logger.debug(f"RLS auto-enforcement note for public.{tbl}: {rls_err}")
+                    logger.info(f"Supabase Security: Enabled RLS on 'public.{tbl}'.")
+            except Exception as rls_err:
+                logger.debug(f"RLS auto-enforcement note for public.{tbl}: {rls_err}")
 
 def get_db():
     """

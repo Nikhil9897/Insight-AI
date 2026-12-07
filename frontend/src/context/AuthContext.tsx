@@ -235,6 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const epoch = ++authSyncEpochRef.current;
         setUser(fbUser);
         setIsGuestMode(false);
+        setIsLoading(false);
         const token = await fbUser.getIdToken();
         await syncWorkspaceUser(token, fbUser, epoch);
       } else {
@@ -268,94 +269,95 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginWithEmail = async (email: string, pass: string) => {
     setAuthError(null);
-    setIsLoading(true);
     clearPendingRetry();
     const wasGuest = guestModeRef.current;
     guestModeRef.current = false;
     writeGuestPreference(false);
     const epoch = ++authSyncEpochRef.current;
     try {
-      if (auth) {
-        const cred = await signInWithEmailAndPassword(auth, email, pass);
-        setUser(cred.user);
-        setIsGuestMode(false);
-        const token = await cred.user.getIdToken();
-        await syncWorkspaceUser(token, cred.user, epoch);
+      if (!auth || !isFirebaseConfigured) {
+        throw new Error('Firebase authentication is not configured. Check VITE_FIREBASE_* environment variables.');
       }
+      const cred = await signInWithEmailAndPassword(auth, email, pass);
+      setUser(cred.user);
+      setIsGuestMode(false);
+      const token = await cred.user.getIdToken();
+      await syncWorkspaceUser(token, cred.user, epoch);
     } catch (err: any) {
       if (wasGuest && !auth?.currentUser) {
         applyGuestState();
       }
       setAuthError(err.message || 'Login failed.');
       throw err;
-    } finally {
-      setIsLoading(false);
     }
   };
 
   const registerWithEmail = async (email: string, pass: string, name: string) => {
     setAuthError(null);
-    setIsLoading(true);
     clearPendingRetry();
     const wasGuest = guestModeRef.current;
     guestModeRef.current = false;
     writeGuestPreference(false);
     const epoch = ++authSyncEpochRef.current;
     try {
-      if (auth) {
-        const cred = await createUserWithEmailAndPassword(auth, email, pass);
-        await updateProfile(cred.user, { displayName: name });
-        setUser(cred.user);
-        setIsGuestMode(false);
-        const token = await cred.user.getIdToken(true);
-        await syncWorkspaceUser(token, cred.user, epoch);
+      if (!auth || !isFirebaseConfigured) {
+        throw new Error('Firebase authentication is not configured. Check VITE_FIREBASE_* environment variables.');
       }
+      const cred = await createUserWithEmailAndPassword(auth, email, pass);
+      await updateProfile(cred.user, { displayName: name });
+      setUser(cred.user);
+      setIsGuestMode(false);
+      const token = await cred.user.getIdToken(true);
+      await syncWorkspaceUser(token, cred.user, epoch);
     } catch (err: any) {
       if (wasGuest && !auth?.currentUser) {
         applyGuestState();
       }
       setAuthError(err.message || 'Registration failed.');
       throw err;
-    } finally {
-      setIsLoading(false);
     }
   };
 
   const loginWithGoogle = async (): Promise<boolean> => {
     setAuthError(null);
-    setIsLoading(true);
     clearPendingRetry();
     const wasGuest = guestModeRef.current;
     guestModeRef.current = false;
     writeGuestPreference(false);
     const epoch = ++authSyncEpochRef.current;
     try {
-      if (auth) {
-        try {
-          const cred = await signInWithPopup(auth, googleProvider);
-          setUser(cred.user);
-          setIsGuestMode(false);
-          const token = await cred.user.getIdToken();
-          await syncWorkspaceUser(token, cred.user, epoch);
-          return true;
-        } catch (popupErr: any) {
-          if (popupErr.code === 'auth/popup-blocked') {
-            await signInWithRedirect(auth, googleProvider);
-            return false;
-          }
-          if (
-            popupErr.code === 'auth/popup-closed-by-user' ||
-            popupErr.code === 'auth/cancelled-popup-request'
-          ) {
-            if (wasGuest && !auth?.currentUser) {
-              applyGuestState();
-            }
-            return false;
-          }
-          throw popupErr;
-        }
+      if (!auth || !isFirebaseConfigured) {
+        throw new Error('Firebase Google Sign-In is not configured. Check VITE_FIREBASE_* environment variables.');
       }
-      return false;
+      // Clear any stale Firebase user before opening Google account chooser
+      if (auth.currentUser) {
+        await signOut(auth);
+        setUser(null);
+        setUserProfile(null);
+      }
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        setUser(cred.user);
+        setIsGuestMode(false);
+        const token = await cred.user.getIdToken();
+        await syncWorkspaceUser(token, cred.user, epoch);
+        return true;
+      } catch (popupErr: any) {
+        if (popupErr.code === 'auth/popup-blocked') {
+          await signInWithRedirect(auth, googleProvider);
+          return false;
+        }
+        if (
+          popupErr.code === 'auth/popup-closed-by-user' ||
+          popupErr.code === 'auth/cancelled-popup-request'
+        ) {
+          if (wasGuest && !auth?.currentUser) {
+            applyGuestState();
+          }
+          return false;
+        }
+        throw popupErr;
+      }
     } catch (err: any) {
       if (wasGuest && !auth?.currentUser) {
         applyGuestState();
@@ -366,8 +368,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthError(err.message || 'Google sign-in failed.');
       }
       throw err;
-    } finally {
-      setIsLoading(false);
     }
   };
 

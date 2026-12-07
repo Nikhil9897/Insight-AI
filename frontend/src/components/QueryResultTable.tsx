@@ -78,14 +78,14 @@ export const QueryResultTable: React.FC<QueryResultTableProps> = ({
   };
 
   return (
-    <Card className="shadow-soft-sm space-y-4">
+    <Card className="shadow-soft-xs rounded-2xl border-slate-200/80 space-y-4">
       {/* Table Bar Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
         <div className="flex items-center space-x-2.5">
-          <h3 className="text-base font-black text-slate-900 tracking-tight">Query Execution Results</h3>
-          <Badge variant="blue">{rows.length} records</Badge>
+          <h3 className="text-sm font-semibold text-slate-900">Result Rows</h3>
+          <Badge variant="slate">{rows.length.toLocaleString()} rows</Badge>
           {executionTimeMs !== undefined && (
-            <Badge variant="emerald">⚡ {executionTimeMs}ms</Badge>
+            <Badge variant="emerald">{executionTimeMs}ms</Badge>
           )}
         </div>
 
@@ -95,13 +95,13 @@ export const QueryResultTable: React.FC<QueryResultTableProps> = ({
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Search table rows..."
+              placeholder="Filter rows..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              className="bg-slate-50 text-slate-800 text-xs pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 focus:outline-hidden focus:border-blue-500 focus:bg-white transition-all w-36 sm:w-48 font-medium"
+              className="bg-slate-50/70 text-slate-800 text-xs pl-8 pr-3 py-1.5 rounded-lg border border-slate-200/80 focus:outline-hidden focus:border-slate-400 focus:bg-white transition-all w-36 sm:w-44"
             />
           </div>
 
@@ -112,24 +112,24 @@ export const QueryResultTable: React.FC<QueryResultTableProps> = ({
             leftIcon={copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
             onClick={copyToClipboard}
           >
-            {copied ? 'Copied' : 'Copy TSV'}
+            {copied ? 'Copied' : 'Copy'}
           </Button>
 
           {/* Export CSV */}
           <Button
-            variant="primary"
+            variant="outline"
             size="sm"
-            leftIcon={<Download className="h-3.5 w-3.5" />}
+            leftIcon={<Download className="h-3.5 w-3.5 text-slate-600" />}
             onClick={downloadCSV}
           >
-            Export CSV
+            CSV
           </Button>
 
           {/* Export JSON */}
           <Button
             variant="outline"
             size="sm"
-            leftIcon={<FileSpreadsheet className="h-3.5 w-3.5 text-blue-600" />}
+            leftIcon={<FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />}
             onClick={downloadJSON}
           >
             JSON
@@ -138,18 +138,18 @@ export const QueryResultTable: React.FC<QueryResultTableProps> = ({
       </div>
 
       {/* Results Table */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200/80 shadow-soft-xs">
+      <div className="overflow-x-auto rounded-xl border border-slate-200/80">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="bg-slate-100/90 text-slate-700 uppercase tracking-wider font-extrabold border-b border-slate-200 text-[10px]">
+            <tr className="bg-slate-50/80 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200/80 text-[10px]">
               {actualColumns.map((col) => (
-                <th key={col} className="py-3 px-3.5 whitespace-nowrap">
+                <th key={col} className="py-2.5 px-3.5 whitespace-nowrap">
                   {col}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-slate-700 font-mono text-xs">
+          <tbody className="divide-y divide-slate-100 text-slate-700 font-mono text-xs tabular-nums">
             {paginatedRows.length > 0 ? (
               paginatedRows.map((row, idx) => {
                 const rowKey = `row-${(currentPage - 1) * rowsPerPage + idx}`;

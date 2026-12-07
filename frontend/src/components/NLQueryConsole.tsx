@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Sparkles, AlertTriangle, ArrowRight, ChevronRight,
-  BookOpen, Search, MessageSquare, Clock, Lightbulb,
+  Sparkles, AlertTriangle, ArrowRight,
+  BookOpen, Search, MessageSquare, Clock, Lightbulb, X,
 } from 'lucide-react';
 import { Dataset, QueryResult, ChatResult } from '../types';
 import { Button } from './ui/Button';
@@ -116,13 +116,12 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
     return Array.from(new Set(suggestions));
   };
 
-  // Combined suggestions — dataset-grounded SQL prompts + generic dataset inspection
+  // Combined suggestions — balanced mix of dataset-grounded SQL prompts and quick Q&A
   const allSuggestions = [
-    ...getSmarterSuggestions(),
+    ...getSmarterSuggestions().slice(0, 3),
     'Summarize this dataset',
     'What columns are available?',
-    'Are there any missing values?',
-  ];
+  ].slice(0, 5);
 
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -136,31 +135,50 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
     : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
 
       {/* ── Query Input ─────────────────────────────────── */}
-      <div className="bg-white border border-[#e5e5e5] rounded-xl p-5 shadow-soft-xs">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-soft-xs">
         {/* Heading */}
-        <div className="mb-4">
-          <div className="flex items-center gap-2 mb-1">
-            <Sparkles className="h-4 w-4 text-blue-500 shrink-0" />
-            <h2 className="text-base font-semibold text-slate-900">NL2SQL Explorer</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+              <Sparkles className="h-3.5 w-3.5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 leading-tight">Query Console</h2>
+              <p className="text-xs text-slate-400">
+                Ask about <span className="text-slate-600 font-medium">{dataset.name}</span> in plain English
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-slate-400">
-            Ask any question in plain English — get SQL, charts, and business insights instantly.
-          </p>
+
+          <span className="text-[11px] font-medium text-slate-400 bg-slate-50 border border-slate-200/70 px-2.5 py-1 rounded-full">
+            Groq QueryIR · DuckDB
+          </span>
         </div>
 
         {/* Input bar */}
-        <form onSubmit={handleSubmit} className="relative mb-4">
+        <form onSubmit={handleSubmit} className="relative mb-3.5">
+          <Search className="h-4 w-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={promptInput}
             onChange={(e) => setPromptInput(e.target.value)}
-            placeholder={`Ask about ${dataset.name}...`}
-            className="w-full bg-[#fafafa] focus:bg-white text-slate-800 text-sm pl-4 pr-32 py-3.5 rounded-lg border border-[#e5e5e5] focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/15 placeholder:text-slate-400 font-normal transition-all"
+            placeholder={`Ask a question or request a chart for ${dataset.name}...`}
+            className="w-full bg-slate-50/70 focus:bg-white text-slate-900 text-sm pl-10 pr-36 py-3.5 rounded-xl border border-slate-200 focus:outline-none focus:border-slate-400 focus:ring-4 focus:ring-slate-900/5 placeholder:text-slate-400 transition-all"
           />
-          <div className="absolute right-1.5 top-1.5 bottom-1.5">
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+            {promptInput && !isExecuting && (
+              <button
+                type="button"
+                onClick={() => setPromptInput('')}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-md transition-colors cursor-pointer"
+                title="Clear query"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
             <Button
               type="submit"
               variant="primary"
@@ -169,7 +187,7 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
               isLoading={isExecuting}
               rightIcon={!isExecuting ? <ArrowRight className="h-3.5 w-3.5" /> : undefined}
             >
-              {isExecuting ? 'Thinking...' : 'Ask'}
+              {isExecuting ? 'Running' : 'Run'}
             </Button>
           </div>
 
@@ -178,22 +196,22 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
             <motion.div
               initial={{ scaleX: 0 }}
               animate={{ scaleX: 1 }}
-              transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
-              className="absolute -bottom-0.5 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-500 via-slate-300 to-blue-500 rounded-full origin-left"
+              transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }}
+              className="absolute bottom-0 left-3 right-3 h-0.5 bg-gradient-to-r from-blue-500 via-indigo-400 to-blue-500 rounded-full origin-left"
             />
           )}
         </form>
 
-        {/* Suggestion chips — unified, no section labels */}
-        <div className="flex flex-wrap gap-1.5">
+        {/* Suggestion chips */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-slate-400 mr-1">Try:</span>
           {allSuggestions.map((q, idx) => (
             <motion.button
               key={idx}
-              whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => { setPromptInput(q); onExecuteQuery(q); }}
               disabled={isExecuting}
-              className="text-xs bg-[#f5f5f4] hover:bg-slate-100 text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-[#e8e8e7] hover:border-slate-300 transition-colors font-normal disabled:opacity-50 cursor-pointer"
+              className="text-xs bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-lg border border-slate-200/80 hover:border-slate-300 transition-colors disabled:opacity-50 cursor-pointer"
             >
               {q}
             </motion.button>
@@ -209,27 +227,24 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-white border border-[#e5e5e5] rounded-xl overflow-hidden shadow-soft-xs"
+            className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-soft-xs"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#f0f0ef]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center">
-                  <Lightbulb className="h-3.5 w-3.5 text-blue-500" />
+            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-6 h-6 rounded-md bg-blue-50 flex items-center justify-center shrink-0">
+                  <Lightbulb className="h-3.5 w-3.5 text-blue-600" />
                 </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-800">AI Answer</p>
-                  <p className="text-[10px] text-slate-400 truncate max-w-xs">{activeChatResult.query}</p>
-                </div>
+                <p className="text-xs font-medium text-slate-500 truncate">{activeChatResult.query}</p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5 shrink-0">
                 {typeMeta && (
-                  <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                  <span className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/70 px-2 py-0.5 rounded-md flex items-center gap-1">
                     {typeMeta.icon}
                     {typeMeta.label}
                   </span>
                 )}
-                <span className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
+                <span className="flex items-center gap-1 text-[11px] text-slate-400 font-mono tabular-nums">
                   <Clock className="h-3 w-3" />
                   {activeChatResult.executionTimeMs}ms
                 </span>
@@ -242,18 +257,16 @@ export const NLQueryConsole: React.FC<NLQueryConsoleProps> = ({
                 {activeChatResult.answer}
               </p>
             </div>
-
-
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* ── Error ───────────────────────────────────────── */}
       {error && (
-        <div className="px-4 py-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs flex items-start gap-3">
-          <AlertTriangle className="h-3.5 w-3.5 text-rose-500 shrink-0 mt-0.5" />
+        <div className="px-4 py-3.5 rounded-xl bg-rose-50/70 border border-rose-200/80 text-xs flex items-start gap-3">
+          <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold text-rose-700 mb-0.5">Query failed</p>
+            <p className="font-semibold text-rose-800 mb-0.5">Unable to complete query</p>
             <p className="text-rose-600 leading-relaxed">{error}</p>
           </div>
         </div>

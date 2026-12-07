@@ -17,36 +17,25 @@ export interface KpiCardProps {
 }
 
 /**
- * Premium KPI Card — landing page philosophy.
- * 
- * Design rules:
- * - White card, single shadow, one clean border
- * - Icon has a tiny colored background (the only accent)  
- * - Number is always large + black (never colored)
- * - Label is small muted uppercase
- * - No top color bar, no glow borders
+ * Clean, minimal KPI card — Stripe / Linear inspired density.
  */
 
 const ACCENT = {
   blue: {
-    iconBg: 'bg-blue-50',
+    iconBg: 'bg-blue-50/80',
     iconColor: 'text-blue-600',
-    dot: 'bg-blue-500',
   },
   emerald: {
-    iconBg: 'bg-emerald-50',
+    iconBg: 'bg-emerald-50/80',
     iconColor: 'text-emerald-600',
-    dot: 'bg-emerald-500',
   },
   amber: {
-    iconBg: 'bg-amber-50',
+    iconBg: 'bg-amber-50/80',
     iconColor: 'text-amber-600',
-    dot: 'bg-amber-400',
   },
   slate: {
-    iconBg: 'bg-slate-100',
-    iconColor: 'text-slate-500',
-    dot: 'bg-slate-400',
+    iconBg: 'bg-slate-100/80',
+    iconColor: 'text-slate-600',
   },
 };
 
@@ -70,46 +59,48 @@ export const KpiCard: React.FC<KpiCardProps> = ({
 
   return (
     <div
-      className={`relative bg-white rounded-xl border border-[#e5e5e5] shadow-soft-xs p-5 animate-fade-in-up transition-shadow duration-200 hover:shadow-soft-sm ${className}`}
+      className={`group relative bg-white rounded-2xl border border-slate-200/80 shadow-soft-xs p-5 transition-all duration-200 hover:border-slate-300/90 hover:shadow-soft-sm flex flex-col justify-between ${className}`}
     >
-      {/* Header: icon + title */}
-      <div className="flex items-start justify-between mb-3">
-        <div>
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-widest">
+      {/* Header row */}
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <p className="text-xs font-medium text-slate-500 truncate">
             {title}
           </p>
           {badge && (
-            <span className="mt-1 inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 border border-slate-200">
+            <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
               {badge}
             </span>
           )}
         </div>
 
         {icon && (
-          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${a.iconBg} ${a.iconColor}`}>
+          <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${a.iconBg} ${a.iconColor}`}>
             {icon}
           </div>
         )}
       </div>
 
-      {/* Big metric — always black */}
+      {/* Primary Value */}
       <div className="animate-number-pop">
-        <span className="text-3xl font-bold tracking-tight text-slate-900">
+        <span className="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-950 tabular-nums leading-none">
           {value}
         </span>
       </div>
 
-      {subtitle && (
-        <p className="mt-1 text-xs text-slate-400 font-normal leading-relaxed">
-          {subtitle}
-        </p>
-      )}
+      {/* Concise Single-Line Footer */}
+      {(subtitle || trend) && (
+        <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
+          {subtitle ? (
+            <p className="text-slate-400 truncate">{subtitle}</p>
+          ) : <span />}
 
-      {/* Trend */}
-      {trend && (
-        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center space-x-1">
-          <TrendIcon className={`h-3 w-3 shrink-0 ${trendColor}`} />
-          <span className={`text-xs font-semibold ${trendColor}`}>{trend.value}</span>
+          {trend && (
+            <span className={`inline-flex items-center gap-1 font-medium shrink-0 ${trendColor}`}>
+              <TrendIcon className="h-3 w-3 shrink-0" />
+              <span>{trend.value}</span>
+            </span>
+          )}
         </div>
       )}
     </div>

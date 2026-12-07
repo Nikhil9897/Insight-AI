@@ -169,7 +169,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <p className="text-base sm:text-lg text-slate-700 font-normal leading-relaxed max-w-2xl">
-              Upload CSV files or select sample datasets. Ask questions in plain English, and receive AI-generated SQL, smart visualizations, executive summaries, and business insights.
+              Upload CSV or Excel files, connect PostgreSQL, MySQL, and SQLite sources, or explore curated starter datasets. Ask questions in plain English—Groq-powered QueryIR compiles validated DuckDB SQL, interactive charts, and executive briefings.
             </p>
 
             {/* Action Pill Buttons */}
@@ -195,15 +195,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="pt-4 border-t border-slate-200/80 grid grid-cols-3 gap-4 text-xs font-mono text-slate-600 max-w-xl">
               <div className="flex items-center space-x-1.5 font-semibold">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Grounded SQL Generation</span>
+                <span>Groq QueryIR + Validation</span>
               </div>
               <div className="flex items-center space-x-1.5 font-semibold">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Local Dataset Processing</span>
+                <span>DuckDB + Supabase Sync</span>
               </div>
               <div className="flex items-center space-x-1.5 font-semibold">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Auto-Schema Mapping</span>
+                <span>DatasetBrain Profiling</span>
               </div>
             </div>
           </div>
@@ -216,11 +216,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <InsightLogo size="md" showText={false} />
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-950">InsightAI Studio</h3>
-                    <p className="text-[10px] text-slate-400 font-mono">FastAPI + DuckDB Engine</p>
+                    <p className="text-[10px] text-slate-400 font-mono">FastAPI · DuckDB · Groq</p>
                   </div>
                 </div>
                 <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                  Fast SQL Engine
+                  Groq QueryIR
                 </span>
 
               </div>
@@ -425,9 +425,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="p-3 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-100 w-fit">
                 <Code2 className="h-6 w-6" />
               </div>
-              <h3 className="text-base font-bold text-slate-950">Fast SQL Generation</h3>
+              <h3 className="text-base font-bold text-slate-950">Groq QueryIR Engine</h3>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                Generates clean SQL queries deterministically and executes them directly on DuckDB.
+                Compiles natural language into structured QueryIR via Groq, validates columns with SemanticValidator, and runs safe DuckDB SQL.
               </p>
             </div>
 
@@ -475,9 +475,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="p-3 rounded-2xl bg-teal-50 text-teal-700 border border-teal-100 w-fit">
                 <Bot className="h-6 w-6" />
               </div>
-              <h3 className="text-base font-bold text-slate-950">AI Provider Fallback</h3>
+              <h3 className="text-base font-bold text-slate-950">Dataset Q&amp;A &amp; Cloud Sync</h3>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                Automatically handles API connection fallbacks to maintain uninterrupted query processing.
+                Answer open-ended dataset and schema questions via Groq while syncing authenticated user workspaces to Supabase PostgreSQL.
               </p>
             </div>
           </div>
@@ -494,17 +494,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs font-bold text-slate-800">
             <div className="p-4 rounded-2xl bg-[#F6F6F4] border border-slate-200/80 flex items-center justify-center space-x-2">
               <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              <span>CSV & Excel Upload</span>
+              <span>CSV &amp; Excel Upload</span>
               <span className="text-[9px] bg-emerald-100 text-emerald-800 font-extrabold px-1.5 py-0.5 rounded border border-emerald-300">Active</span>
             </div>
             <div className="p-4 rounded-2xl bg-[#F6F6F4] border border-slate-200/80 flex items-center justify-center space-x-2">
               <Database className="h-4 w-4 text-blue-600" />
-              <span>DuckDB WASM Engine</span>
+              <span>PostgreSQL &amp; Supabase</span>
               <span className="text-[9px] bg-emerald-100 text-emerald-800 font-extrabold px-1.5 py-0.5 rounded border border-emerald-300">Active</span>
             </div>
             <div className="p-4 rounded-2xl bg-[#F6F6F4] border border-slate-200/80 flex items-center justify-center space-x-2">
               <Server className="h-4 w-4 text-indigo-600" />
-              <span>SQLite In-Memory</span>
+              <span>MySQL &amp; SQLite</span>
               <span className="text-[9px] bg-emerald-100 text-emerald-800 font-extrabold px-1.5 py-0.5 rounded border border-emerald-300">Active</span>
             </div>
             <div className="p-4 rounded-2xl bg-[#F6F6F4] border border-slate-200/80 flex items-center justify-center space-x-2">
@@ -528,7 +528,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-bold text-slate-800">
             <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center space-y-1">
-              <span className="text-slate-950 font-extrabold">Groq LLaMA-3.3 70B</span>
+              <span className="text-slate-950 font-extrabold">Groq (Qwen 3.8 &amp; GPT-OSS)</span>
               <span className="text-[9px] text-emerald-700 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">Live AI Engine</span>
             </div>
             <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center space-y-1">
@@ -536,12 +536,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="text-[9px] text-blue-700 font-extrabold bg-blue-50 px-2 py-0.5 rounded border border-blue-200">Execution Engine</span>
             </div>
             <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center space-y-1">
-              <span className="text-slate-950 font-extrabold">React 18 & TS</span>
+              <span className="text-slate-950 font-extrabold">React 19 &amp; TypeScript</span>
               <span className="text-[9px] text-purple-700 font-extrabold bg-purple-50 px-2 py-0.5 rounded border border-purple-200">Frontend Stack</span>
             </div>
             <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center space-y-1">
-              <span className="text-slate-950 font-extrabold">Recharts & Tailwind</span>
-              <span className="text-[9px] text-amber-700 font-extrabold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">UI & Data Charts</span>
+              <span className="text-slate-950 font-extrabold">Supabase + Firebase Auth</span>
+              <span className="text-[9px] text-amber-700 font-extrabold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">Cloud Persistence</span>
             </div>
           </div>
         </div>

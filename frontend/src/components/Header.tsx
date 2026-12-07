@@ -12,7 +12,7 @@ interface HeaderProps {
   activeDataset: Dataset | null;
   onSelectDataset: (id: string) => void;
   onRemoveDataset: (id: string) => void;
-  onOpenUpload: () => void;
+  onOpenUpload?: () => void;
   pinnedCount: number;
   onGoToLanding?: () => void;
   onOpenProjectSwitcher?: () => void;
@@ -113,18 +113,20 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
               </div>
 
-              <div className="border-t border-[#f0f0ef] p-2">
-                <button
-                  onClick={() => {
-                    setDropdownOpen(false);
-                    onOpenUpload();
-                  }}
-                  className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  Connect Data Source
-                </button>
-              </div>
+              {onOpenUpload && (
+                <div className="border-t border-[#f0f0ef] p-2">
+                  <button
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      onOpenUpload();
+                    }}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Connect Data Source
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -146,14 +148,16 @@ export const Header: React.FC<HeaderProps> = ({
           </Button>
         )}
 
-        <Button
-          variant="primary"
-          size="sm"
-          leftIcon={<Database className="h-3.5 w-3.5" />}
-          onClick={onOpenUpload}
-        >
-          Connect Data Source
-        </Button>
+        {onOpenUpload && (
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Database className="h-3.5 w-3.5" />}
+            onClick={onOpenUpload}
+          >
+            Connect Data Source
+          </Button>
+        )}
 
         <UserProfileMenu
           onOpenProjectSwitcher={onOpenProjectSwitcher}

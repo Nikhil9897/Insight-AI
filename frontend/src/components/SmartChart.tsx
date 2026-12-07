@@ -788,30 +788,19 @@ export const SmartChart: React.FC<SmartChartProps> = ({
         const isNumeric = typeof metricVal === 'number';
 
         return (
-          <div className="h-full w-full flex flex-col items-center justify-center relative overflow-hidden rounded-2xl min-h-[240px] p-8" style={{ background: 'linear-gradient(135deg, #eff6ff 0%, #eef2ff 50%, #f5f3ff 100%)' }}>
-            {/* Decorative ring */}
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="w-48 h-48 rounded-full border border-blue-200/40" />
-              <div className="absolute w-64 h-64 rounded-full border border-blue-100/30" />
-            </div>
-
-            <div className="relative z-10 flex flex-col items-center space-y-3">
-              <div className="flex items-center space-x-1.5 text-[11px] font-extrabold text-blue-600/80 uppercase tracking-widest">
-                <Hash className="h-3.5 w-3.5" />
+          <div className="h-full w-full flex flex-col items-center justify-center rounded-2xl bg-slate-50/50 border border-slate-200/60 min-h-[240px] p-8">
+            <div className="flex flex-col items-center text-center space-y-2.5 max-w-md">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider">
+                <Hash className="h-3.5 w-3.5 text-slate-400" />
                 <span>{actualYKey.replace(/_/g, ' ')}</span>
               </div>
 
-              <div className="text-5xl sm:text-6xl font-black tracking-tight text-slate-900 font-mono animate-number-pop">
+              <div className="text-5xl sm:text-6xl font-semibold tracking-tight text-slate-950 tabular-nums animate-number-pop">
                 {isNumeric ? formattedVal : String(metricVal)}
               </div>
 
-              <div className="flex items-center space-x-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-4 py-1.5 rounded-full">
-                <TrendingUp className="h-3.5 w-3.5" />
-                <span>Verified Aggregated Result</span>
-              </div>
-
-              <p className="text-[11px] text-slate-400 font-medium">
-                Grounded on {data.length} record{data.length !== 1 ? 's' : ''}
+              <p className="text-xs text-slate-400">
+                Aggregated from {data.length} record{data.length !== 1 ? 's' : ''}
               </p>
             </div>
           </div>
@@ -919,49 +908,51 @@ export const SmartChart: React.FC<SmartChartProps> = ({
         );
       }
 
-      // 16. 🏆 Insight Card (AI Summary)
+      // 16. Insight Card (AI Summary)
       case 'insight_card': {
         const firstRow = data[0] || {};
         const primaryCatVal = String(firstRow[actualXKey] || firstRow[columns[0]] || 'Top Record');
         const primaryNumVal = Number(firstRow[actualYKey] !== undefined ? firstRow[actualYKey] : firstRow[columns[1]]);
 
         return (
-          <div className="h-full w-full flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white rounded-2xl p-6 shadow-md border border-slate-800 min-h-[240px]">
-            <div className="flex items-center justify-between border-b border-slate-700/80 pb-3">
-              <div className="flex items-center space-x-2">
-                <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">
-                  <Award className="h-5 w-5" />
+          <div className="h-full w-full flex flex-col justify-between bg-slate-50/50 border border-slate-200/80 rounded-2xl p-6 min-h-[240px]">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-lg bg-white border border-slate-200/80 text-blue-600 shrink-0">
+                  <Award className="h-4 w-4" />
                 </div>
-                <div>
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-400">
-                    🏆 AI Summary Highlight
-                  </h4>
-                  <p className="text-xs text-slate-300 font-semibold mt-0.5">{actualXKey}: <span className="text-white font-bold">{primaryCatVal}</span></p>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 block">
+                    Leading Segment
+                  </span>
+                  <p className="text-sm font-semibold text-slate-900 truncate">
+                    {primaryCatVal}
+                  </p>
                 </div>
               </div>
-              <span className="text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2.5 py-1 rounded-full shrink-0">
-                Insight Card
+              <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 rounded-full shrink-0">
+                #1 Rank
               </span>
             </div>
 
-            <div className="my-3 space-y-1">
-              <div className="text-xs text-slate-400 uppercase tracking-wider font-bold">{actualYKey.replace(/_/g, ' ')}</div>
+            <div className="my-4 space-y-1">
+              <div className="text-xs text-slate-500 font-medium">{actualYKey.replace(/_/g, ' ')}</div>
               {!isNaN(primaryNumVal) ? (
-                <div className="text-4xl font-black text-blue-400 font-mono tracking-tight">
+                <div className="text-4xl font-semibold text-slate-950 tabular-nums tracking-tight">
                   {formatTooltip(primaryNumVal)}
                 </div>
               ) : (
-                <div className="text-2xl font-bold text-white tracking-tight">{primaryCatVal}</div>
+                <div className="text-2xl font-semibold text-slate-950 tracking-tight">{primaryCatVal}</div>
               )}
             </div>
 
-            <div className="pt-3 border-t border-slate-700/80 flex items-center justify-between text-xs text-slate-300">
-              <span className="flex items-center space-x-1 font-semibold text-emerald-400">
+            <div className="pt-3 border-t border-slate-200/70 flex items-center justify-between text-xs text-slate-500">
+              <span className="flex items-center gap-1 font-medium text-emerald-600">
                 <TrendingUp className="h-3.5 w-3.5" />
-                <span>Top Performing Record</span>
+                <span>Top performer in {actualXKey.replace(/_/g, ' ')}</span>
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">
-                {data.length} row(s) evaluated
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {data.length} rows
               </span>
             </div>
           </div>
@@ -974,9 +965,9 @@ export const SmartChart: React.FC<SmartChartProps> = ({
   };
 
   return (
-    <div className="bg-white border border-[#e5e5e5] rounded-xl shadow-soft-xs overflow-hidden animate-fade-in-up">
+    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-soft-xs overflow-hidden animate-fade-in-up">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between px-5 pt-4 pb-3 border-b border-[#f0f0ef] gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between px-5 pt-4 pb-3 border-b border-slate-100 gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-slate-900 truncate" title={initialConfig?.title}>
             {initialConfig?.title || 'Interactive Visualization'}
@@ -992,63 +983,57 @@ export const SmartChart: React.FC<SmartChartProps> = ({
         )}
       </div>
 
-      {/* 🌟 Sleek, Uncluttered 1-Line Control Bar */}
+      {/* Minimalist Control Bar */}
       {!hideControls && (
-        <div className="px-5 py-2.5 bg-[#fcfcfc] border-b border-[#f0f0ef] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-5 py-2.5 bg-slate-50/50 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
           {/* Left: Active Chart Dropdown + AI Best Match + Alternatives */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Primary Chart Selector Dropdown */}
             <div className="relative flex items-center">
               <select
                 value={chartType}
                 onChange={(e) => setChartType(e.target.value as ChartType)}
-                className="bg-slate-900 text-white font-bold border border-slate-900 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-soft-xs cursor-pointer appearance-none pr-7"
+                className="bg-white text-slate-800 font-medium border border-slate-200/90 hover:border-slate-300 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10 cursor-pointer appearance-none pr-7 shadow-2xs"
               >
                 {SELECTOR_ITEMS.map((item) => (
                   <option key={item.type} value={item.type}>
-                    {item.label} ({item.category.toUpperCase()})
+                    {item.label}
                   </option>
                 ))}
               </select>
-              <div className="absolute right-2.5 pointer-events-none text-slate-300">
+              <div className="absolute right-2 pointer-events-none text-slate-400">
                 <ChevronDown className="h-3.5 w-3.5" />
               </div>
             </div>
 
-            {/* AI Recommendation Badge */}
             {autoRecommendation.type === chartType && (
-              <span className="flex items-center gap-1 text-[11px] font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg shrink-0">
-                <Sparkles className="h-3 w-3 text-blue-600" />
-                <span>AI Best Match</span>
+              <span className="flex items-center gap-1 text-[11px] font-medium text-blue-700 bg-blue-50/80 border border-blue-200/70 px-2 py-0.5 rounded-md shrink-0">
+                <Sparkles className="h-3 w-3 text-blue-500" />
+                <span>Recommended</span>
               </span>
             )}
 
-            {/* Recommended Alternatives (Pill Badges) */}
             {autoRecommendation.alternatives && autoRecommendation.alternatives.length > 0 && (
-              <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Alternatives:</span>
-                <div className="flex flex-wrap items-center gap-1">
-                  {autoRecommendation.alternatives.slice(0, 3).map((alt) => {
-                    const item = SELECTOR_ITEMS.find((s) => s.type === alt.type);
-                    if (!item) return null;
-                    const isSelected = chartType === alt.type;
-                    return (
-                      <button
-                        key={alt.type}
-                        onClick={() => setChartType(alt.type)}
-                        title={alt.reason}
-                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer border ${
-                          isSelected
-                            ? 'bg-slate-800 text-white border-slate-800'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-blue-50 hover:text-blue-700'
-                        }`}
-                      >
-                        {item.icon}
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="hidden md:flex items-center gap-1 pl-2 border-l border-slate-200/80">
+                {autoRecommendation.alternatives.slice(0, 3).map((alt) => {
+                  const item = SELECTOR_ITEMS.find((s) => s.type === alt.type);
+                  if (!item) return null;
+                  const isSelected = chartType === alt.type;
+                  return (
+                    <button
+                      key={alt.type}
+                      onClick={() => setChartType(alt.type)}
+                      title={alt.reason}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border ${
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1059,7 +1044,7 @@ export const SmartChart: React.FC<SmartChartProps> = ({
               <select
                 value={actualXKey}
                 onChange={(e) => setXAxisKey(e.target.value)}
-                className="bg-white text-slate-700 font-semibold border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none max-w-[110px] truncate cursor-pointer shadow-2xs"
+                className="bg-white text-slate-600 font-medium border border-slate-200/80 rounded-lg px-2 py-1 text-xs focus:outline-none max-w-[115px] truncate cursor-pointer"
                 title={`X Axis: ${actualXKey}`}
               >
                 {columns.map((col) => (
@@ -1069,7 +1054,7 @@ export const SmartChart: React.FC<SmartChartProps> = ({
               <select
                 value={actualYKey}
                 onChange={(e) => setYAxisKey(e.target.value)}
-                className="bg-white text-slate-700 font-semibold border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none max-w-[110px] truncate cursor-pointer shadow-2xs"
+                className="bg-white text-slate-600 font-medium border border-slate-200/80 rounded-lg px-2 py-1 text-xs focus:outline-none max-w-[115px] truncate cursor-pointer"
                 title={`Y Axis: ${actualYKey}`}
               >
                 {columns.map((col) => (

@@ -599,6 +599,17 @@ function WorkspaceInner() {
     (item) => item.query === activeQueryResult.query && item.sql === activeQueryResult.sql
   );
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#F6F6F4] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <InsightLogo size="lg" />
+          <p className="text-xs font-semibold text-slate-500">Initializing workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (showLanding) {
     return (
       <>
@@ -855,12 +866,12 @@ function WorkspaceInner() {
           activeDataset={activeDataset}
           onSelectDataset={handleSelectDataset}
           onRemoveDataset={handleRemoveDataset}
-          onOpenUpload={() => setUploadModalOpen(true)}
+          onOpenUpload={isGuestMode ? undefined : () => setUploadModalOpen(true)}
           pinnedCount={pinnedItems.length}
           onGoToLanding={() => setShowLanding(true)}
-          onOpenProjectSwitcher={() => setProjectSwitcherOpen(true)}
+          onOpenProjectSwitcher={isGuestMode ? undefined : () => setProjectSwitcherOpen(true)}
           onOpenAuthModal={() => setAuthModalMode('login')}
-          onSaveProgress={handleSaveProgress}
+          onSaveProgress={isGuestMode ? undefined : handleSaveProgress}
           isSaving={isSaving}
           lastSavedAt={lastSavedAt}
         />
@@ -876,7 +887,9 @@ function WorkspaceInner() {
                 <div>
                   <h3 className="text-2xl font-bold text-slate-900">Welcome to your workspace</h3>
                   <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto leading-relaxed">
-                    Connect a data source to start running AI-powered queries, generating visualisations, and uncovering business insights in seconds.
+                    {isGuestMode
+                      ? 'Select a curated demo dataset from the header to explore AI queries, visual charts, and executive insights.'
+                      : 'Connect a data source to start running AI-powered queries, generating visualisations, and uncovering business insights in seconds.'}
                   </p>
                 </div>
               </div>
@@ -897,13 +910,23 @@ function WorkspaceInner() {
               </div>
 
               {/* Primary CTA */}
-              <button
-                onClick={() => setUploadModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-[#0f172a] hover:bg-[#1e293b] text-white px-6 py-3 rounded-xl text-sm font-semibold shadow-soft-xs transition-all hover:scale-[1.02] active:scale-[0.98]"
-              >
-                <Upload className="h-4 w-4" />
-                <span>Connect Data Source</span>
-              </button>
+              {isGuestMode ? (
+                <button
+                  onClick={() => setAuthModalMode('login')}
+                  className="inline-flex items-center gap-2 bg-[#0f172a] hover:bg-[#1e293b] text-white px-6 py-3 rounded-xl text-sm font-semibold shadow-soft-xs transition-all hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>Sign In to Connect Custom Data</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => setUploadModalOpen(true)}
+                  className="inline-flex items-center gap-2 bg-[#0f172a] hover:bg-[#1e293b] text-white px-6 py-3 rounded-xl text-sm font-semibold shadow-soft-xs transition-all hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Connect Data Source</span>
+                </button>
+              )}
             </div>
           ) : (
             <AnimatePresence mode="wait">
@@ -943,8 +966,8 @@ function WorkspaceInner() {
                     </FeatureErrorBoundary>
 
                     {activeQueryResult && activeQueryResult.rows && activeQueryResult.rows.length > 0 && (
-                      <div className="space-y-6">
-                        {/* 1. Technical & Exploration Tabs (SQL, Performance, Follow-ups) */}
+                      <div className="space-y-5">
+                        {/* 1. Consolidated Execution Status & SQL / IR Inspector */}
                         <FeatureErrorBoundary featureName="Technical SQL View">
                           <QueryResultTabs
                             activeQueryResult={activeQueryResult}
@@ -952,13 +975,6 @@ function WorkspaceInner() {
                             isExecuting={isExecuting}
                           />
                         </FeatureErrorBoundary>
-
-                        {/* 1b. Query IR Explainability Panel */}
-                        {activeQueryResult.queryIR && (
-                          <FeatureErrorBoundary featureName="Query IR Panel">
-                            <QueryIRPanel ir={activeQueryResult.queryIR} />
-                          </FeatureErrorBoundary>
-                        )}
 
                         {/* 2. Visualization */}
                         {activeQueryResult.chartConfig && (
@@ -1001,7 +1017,7 @@ function WorkspaceInner() {
                       onRemovePinned={handleRemovePinned}
                       activeDataset={activeDataset}
                       onNavigateToExplorer={() => setActiveTab('query')}
-                      onOpenUpload={() => setUploadModalOpen(true)}
+                      onOpenUpload={isGuestMode ? undefined : () => setUploadModalOpen(true)}
                       onGoToQuery={() => setActiveTab('query')}
                     />
                   </FeatureErrorBoundary>

@@ -29,42 +29,40 @@ export const InsightsBanner: React.FC<InsightsBannerProps> = ({ insights, stats,
   };
 
   return (
-    <div className="bg-white border border-[#e5e5e5] rounded-xl shadow-soft-xs overflow-hidden">
+    <div className="bg-white border border-slate-200/80 rounded-2xl shadow-soft-xs overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-5 py-4 border-b border-[#f0f0ef]">
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
         <div className="flex items-center gap-2">
           <Lightbulb className="h-4 w-4 text-amber-500 shrink-0" />
-          <span className="text-sm font-semibold text-slate-900">Business Insights</span>
+          <span className="text-sm font-semibold text-slate-900">Key Findings</span>
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 font-medium">
+        <div className="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
           <ShieldCheck className="h-3.5 w-3.5" />
-          Verified by DuckDB
+          <span>Verified by DuckDB</span>
         </div>
       </div>
 
-      <div className="px-5 py-4 space-y-4">
+      <div className="p-5 space-y-4">
 
-        {/* Statistical metric cards */}
+        {/* Statistical metric cards — uncluttered */}
         {stats && (stats.peakSharePct !== undefined || stats.differenceFromRunnerUpPct !== undefined) && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <InsightCard
               title="Top Segment Share"
-              subtitle={stats.peakCategory || 'Top Leader'}
-              badgeText={`${stats.peakSharePct}%`}
-              icon={<Percent className="h-4 w-4 text-blue-500" />}
-              accent="blue"
+              subtitle={stats.peakCategory || 'Primary leader'}
+              icon={<Percent className="h-3.5 w-3.5 text-blue-600" />}
             >
-              <div className="text-xl font-bold text-slate-900">{stats.peakSharePct}%</div>
+              <div className="text-xl font-semibold text-slate-950 tabular-nums">
+                {stats.peakSharePct}%
+              </div>
             </InsightCard>
 
             <InsightCard
               title="Lead vs Runner-up"
-              subtitle={`vs ${stats.runnerUpCategory || 'Runner-Up'}`}
-              badgeText="Gap"
-              icon={<TrendingUp className="h-4 w-4 text-emerald-500" />}
-              accent="emerald"
+              subtitle={`vs ${stats.runnerUpCategory || '2nd place'}`}
+              icon={<TrendingUp className="h-3.5 w-3.5 text-emerald-600" />}
             >
-              <div className="text-xl font-bold text-slate-900">
+              <div className="text-xl font-semibold text-slate-950 tabular-nums">
                 {typeof stats.differenceFromRunnerUpPct === 'number'
                   ? `+${stats.differenceFromRunnerUpPct}%`
                   : stats.differenceFromRunnerUpPct}
@@ -73,11 +71,10 @@ export const InsightsBanner: React.FC<InsightsBannerProps> = ({ insights, stats,
 
             <InsightCard
               title="Group Average"
-              subtitle="Mean per group"
-              icon={<Hash className="h-4 w-4 text-slate-500" />}
-              accent="slate"
+              subtitle="Mean per segment"
+              icon={<Hash className="h-3.5 w-3.5 text-slate-500" />}
             >
-              <div className="text-xl font-bold text-slate-900">
+              <div className="text-xl font-semibold text-slate-950 tabular-nums">
                 {stats.average !== undefined ? stats.average.toLocaleString() : '—'}
               </div>
             </InsightCard>
@@ -85,10 +82,9 @@ export const InsightsBanner: React.FC<InsightsBannerProps> = ({ insights, stats,
             <InsightCard
               title="Total Volume"
               subtitle="Aggregate sum"
-              icon={<Award className="h-4 w-4 text-amber-500" />}
-              accent="amber"
+              icon={<Award className="h-3.5 w-3.5 text-amber-600" />}
             >
-              <div className="text-xl font-bold text-slate-900">
+              <div className="text-xl font-semibold text-slate-950 tabular-nums">
                 {stats.totalSum !== undefined ? stats.totalSum.toLocaleString() : '—'}
               </div>
             </InsightCard>

@@ -104,7 +104,7 @@ export const DatasetProfiler: React.FC<DatasetProfilerProps> = ({
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <Badge variant="default">Sample Dataset</Badge>
               <span className="text-[11px] text-slate-400 font-medium">
-                Pre-loaded starter data — click <span className="font-semibold text-slate-600">Connect Data Source</span> to upload your own CSV file
+                Pre-loaded starter dataset ready for instant AI exploration
               </span>
             </div>
           )}
